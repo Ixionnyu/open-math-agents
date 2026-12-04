@@ -1,42 +1,22 @@
 import OMAStatements.S_mo_111420
 
-/- The k-bond answer to MathOverflow 111420: two vertices joined by three parallel edges. Both
-endpoints always have equal valence, so every edge is positive under every ordering. -/
-
-
 open OMA.S_mo_111420
 
-/-- Three parallel edges between the vertices `0` and `1`. -/
-def bond : Fin 3 → Fin 2 × Fin 2 := fun _ => (0, 1)
-
-theorem bond_positive (σ : Equiv.Perm (Fin 3)) (e : Fin 3) : Positive bond σ e := by
-  have h0 : ∀ f, inc bond f 0 = 1 := by intro f; simp [inc, bond]
-  have h1 : ∀ f, inc bond f 1 = 1 := by intro f; simp [inc, bond]
-  simp only [Positive, deg, bond, h0, h1]
-
-theorem bond_balanced (σ : Equiv.Perm (Fin 3)) : Balanced bond σ := by
-  intro L x f _ _
-  simp [bond_positive]
-
-theorem bond_connected : IsConnected bond := by
-  have hadj : (SimpleGraph.fromRel fun a b => ∃ e, bond e = (a, b)).Adj 0 1 := by
+theorem OMA.solution : type_of% @OMA.S_mo_111420.main := by
+  let E : Fin 1 → Fin 2 × Fin 2 := fun _ => (0, 1)
+  have joined : (SimpleGraph.fromRel fun a b => ∃ e, E e = (a, b)).Adj 0 1 := by
     rw [SimpleGraph.fromRel_adj]
     exact ⟨by decide, Or.inl ⟨0, rfl⟩⟩
-  refine SimpleGraph.Connected.mk (fun a b => ?_)
-  fin_cases a <;> fin_cases b
-  · exact SimpleGraph.Reachable.refl _
-  · exact hadj.reachable
-  · exact hadj.symm.reachable
-  · exact SimpleGraph.Reachable.refl _
-
-theorem bond_not_polygon : ¬ IsPolygon bond := by
-  rintro ⟨_, φ, _, _⟩
-  have := Fintype.card_congr φ
-  simp at this
-
-
-theorem OMA.solution : type_of% @OMA.S_mo_111420.main :=
-  ⟨2, 3, bond, bond_connected,
-    bond_not_polygon,
-    fun σ τ => ⟨fun _ => bond_balanced τ,
-      fun _ => bond_balanced σ⟩⟩
+  have balanced (σ : Equiv.Perm (Fin 1)) : Balanced E σ := by
+    have positive (e : Fin 1) : Positive E σ e := by
+      have first : σ.symm e = 0 := Subsingleton.elim _ _
+      simp [Positive, deg, E, first]
+    intro L x f _ _
+    simp [positive]
+  refine ⟨2, 1, E, ⟨fun a b => ?_⟩, ?_, fun σ τ =>
+    ⟨fun _ => balanced τ, fun _ => balanced σ⟩⟩
+  · fin_cases a <;> fin_cases b <;>
+      first | exact .refl _ | exact joined.reachable | exact joined.symm.reachable
+  · rintro ⟨_, φ, _, _⟩
+    have := Fintype.card_congr φ
+    simp at this

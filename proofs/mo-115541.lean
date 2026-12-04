@@ -12,69 +12,58 @@ private noncomputable def fromDisplacement {p : ℕ} (a s : ZMod p) : ℕ :=
 private theorem classify {p : ℕ} [Fact p.Prime] (a c x : ZMod p) :
     period a c x = fromDisplacement a (step a c x - x) := by
   let y := step a c x
-  have hy : step a c y - y = a * (step a c x - x) := by dsimp [y, step]; ring
-  change minimalPeriod (step a c) y = _
+  have hy : step a c y - y = a * (y - x) := by dsimp [y, step]; ring
+  change minimalPeriod (step a c) y = fromDisplacement a (y - x)
   unfold fromDisplacement
   split
   next hf =>
     apply minimalPeriod_eq_one_iff_isFixedPt.mpr
-    change step a c y = y
     apply sub_eq_zero.mp
     rw [hy]
     rcases hf with h | h <;> simp [h]
   next hn =>
-    have hay : step a c y - y ≠ 0 := by
+    have moved : step a c y - y ≠ 0 := by
       rw [hy]
       exact mul_ne_zero (fun h => hn (Or.inl h)) (fun h => hn (Or.inr h))
     split
     next ha =>
       subst a
-      have hc : c ≠ 0 := by simpa [step] using hay
-      have hi (n : ℕ) : (step (1 : ZMod p) c)^[n] y = y + (n : ZMod p) * c := by
-        induction n with
-        | zero => simp
-        | succ n ih => rw [iterate_succ_apply', ih, Nat.cast_succ]; unfold step; ring
-      have hp (n : ℕ) : IsPeriodicPt (step (1 : ZMod p) c) n y ↔ p ∣ n := by
-        change (step (1 : ZMod p) c)^[n] y = y ↔ _
-        rw [hi]
-        simp [hc, ZMod.natCast_eq_zero_iff]
-      exact Nat.dvd_antisymm ((hp p).mpr dvd_rfl).minimalPeriod_dvd
-        ((hp _).mp (isPeriodicPt_minimalPeriod _ _))
+      have hc : c ≠ 0 := by simpa [step] using moved
+      rw [show step (1 : ZMod p) c = (c + ·) from funext (by simp [step, add_comm])]
+      apply minimalPeriod_eq_prime
+      · simp [IsPeriodicPt, IsFixedPt, nsmul_eq_mul]
+      · simpa [IsFixedPt] using hc
     next ha =>
-      have hi (n : ℕ) : (a - 1) * ((step a c)^[n] y - y) =
-          (a ^ n - 1) * (step a c y - y) := by
-        induction n with
-        | zero => simp
-        | succ n ih =>
-          rw [iterate_succ_apply']
-          calc
-            _ = a * ((a - 1) * ((step a c)^[n] y - y)) + (a - 1) * (step a c y - y) := by
-              unfold step at *
-              ring
-            _ = _ := by rw [ih, pow_succ]; ring
-      have hp (n : ℕ) : IsPeriodicPt (step a c) n y ↔ a ^ n = 1 := by
-        change (step a c)^[n] y = y ↔ _
-        constructor
-        · intro h
-          have hh := hi n
-          rw [h, sub_self, mul_zero] at hh
-          exact sub_eq_zero.mp ((mul_eq_zero.mp hh.symm).resolve_right hay)
-        · intro h
-          have hh := hi n
-          rw [h, sub_self, zero_mul] at hh
-          exact sub_eq_zero.mp ((mul_eq_zero.mp hh).resolve_left (sub_ne_zero.mpr ha))
-      exact Nat.dvd_antisymm ((hp _).mpr (pow_orderOf_eq_one a)).minimalPeriod_dvd
-        (orderOf_dvd_of_pow_eq_one ((hp _).mp (isPeriodicPt_minimalPeriod _ _)))
+      -- The displacement conjugates the affine map to multiplication by a.
+      let displacement (z : ZMod p) := step a c z - z
+      have conjugate : Semiconj displacement (step a c) (a * ·) := by
+        intro z
+        dsimp [displacement, step]
+        ring
+      have injective : Injective displacement := by
+        intro u v h
+        apply mul_left_cancel₀ (sub_ne_zero.mpr ha)
+        dsimp [displacement, step] at h
+        linear_combination h
+      change minimalPeriod (step a c) y = minimalPeriod (a * ·) 1
+      apply minimalPeriod_eq_minimalPeriod_iff.mpr
+      intro n
+      rw [isPeriodicPt_mul_iff_pow_eq_one]
+      calc
+        (step a c)^[n] y = y ↔ displacement ((step a c)^[n] y) = displacement y := injective.eq_iff.symm
+        _ ↔ a ^ n = 1 := by
+          rw [conjugate.iterate_right n y, mul_left_iterate_apply]
+          exact ⟨fun h => mul_right_cancel₀ moved (by simpa only [one_mul] using h),
+            fun h => by rw [h, one_mul]⟩
 
-private theorem card_order_filter {p : ℕ} [hp : Fact p.Prime] (d : ℕ) :
+private theorem card_order_filter {p : ℕ} [Fact p.Prime] (d : ℕ) :
     (Finset.univ.filter fun a : ZMod p => a ≠ 0 ∧ orderOf a = d).card =
       if d ∣ p - 1 then d.totient else 0 := by
   classical
   let E : (ZMod p)ˣ ↪ ZMod p := ⟨Units.val, Units.val_injective⟩
   have hord (u : (ZMod p)ˣ) : orderOf (u : ZMod p) = orderOf u :=
     orderOf_injective (Units.coeHom _) Units.val_injective u
-  have hcard : Fintype.card (ZMod p)ˣ = p - 1 :=
-    (ZMod.card_units_eq_totient p).trans (Nat.totient_prime hp.out)
+  have hcard := ZMod.card_units p
   have hset : (Finset.univ.filter fun a : ZMod p => a ≠ 0 ∧ orderOf a = d) =
       (Finset.univ.filter fun u : (ZMod p)ˣ => orderOf u = d).map E := by
     ext a
@@ -101,10 +90,7 @@ theorem OMA.solution : type_of% @OMA.S_mo_115541.main := by
   intro p hp x d
   have hprime : p.Prime := hp.out
   let E : ZMod p × ZMod p ≃ ZMod p × ZMod p :=
-    { toFun := fun ac => (ac.1, step ac.1 ac.2 x - x)
-      invFun := fun as' => (as'.1, as'.2 - (as'.1 * x - x))
-      left_inv := by intro q; apply Prod.ext; rfl; dsimp [step]; ring
-      right_inv := by intro q; apply Prod.ext; rfl; dsimp [step]; ring }
+    (Equiv.prodCongrRight fun a => Equiv.subRight (a * x - x)).symm
   let S := Finset.univ.filter fun q : ZMod p × ZMod p => fromDisplacement q.1 q.2 = d
   have hcount : periodCount x d = S.card := by
     unfold periodCount
@@ -117,17 +103,11 @@ theorem OMA.solution : type_of% @OMA.S_mo_115541.main := by
       fromDisplacement q.1 q.2 = d
     rw [show step q.1 (q.2 - (q.1 * x - x)) x - x = q.2 by unfold step; ring]
   rw [hcount]
-  have hord (a : ZMod p) (ha : a ≠ 0) : orderOf a ∣ p - 1 := by
-    let u := Units.mk0 a ha
-    have hu := orderOf_dvd_card (x := u)
-    rw [ZMod.card_units_eq_totient p, Nat.totient_prime hprime] at hu
-    rw [← orderOf_injective (Units.coeHom (ZMod p)) Units.val_injective u] at hu
-    exact hu
   have hp2 : 2 ≤ p := hprime.two_le
   have hp1 : p ≠ 1 := hprime.ne_one
   have horder (a : ZMod p) (ha : a ≠ 0) : orderOf a ≠ p := by
     intro h
-    have hd := hord a ha
+    have hd := ZMod.orderOf_dvd_card_sub_one ha
     rw [h] at hd
     exact (not_le_of_gt (by omega : p - 1 < p)) (Nat.le_of_dvd (by omega) hd)
   let nonzero : Finset (ZMod p) := Finset.univ.erase 0

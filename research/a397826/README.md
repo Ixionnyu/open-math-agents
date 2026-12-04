@@ -1,6 +1,6 @@
 # First-occurrence bounds in the greedy hexagonal spiral
 
-The A397826 spiral starts with 2. At every later cell it places the smallest unused integer greater than 2 that is coprime to all earlier adjacent labels. The index $i$ below starts at zero. The prime-support closure property and the qualitative occurrence of every prime power were previously published by Brean0. [OEIS A397826](https://oeis.org/A397826) · [Earlier checked proofs](https://github.com/lefttosolve2/open-math-agents/pull/148490#issuecomment-7275054085)
+Scott R. Shannon's A397826 spiral starts with 2. At every later cell it places the smallest unused integer greater than 2 that is coprime to all earlier adjacent labels. The index $i$ below starts at zero. The prime-support closure property and the qualitative occurrence of every prime power were previously published by Brean0. [OEIS A397826](https://oeis.org/A397826) · [Earlier checked proofs](https://github.com/lefttosolve2/open-math-agents/pull/148490#issuecomment-7275054085)
 
 ## Prime powers occur by an explicit index
 
@@ -47,6 +47,33 @@ The exponents witnessing an exception can vary with $q$. The Lean theorem checks
 For any fixed $D>1$, only $O_{p,D}(\log\log X)$ primes $q\le X$ have $H_p(q)\le q^D$. Apply the product estimate at $T=q_r^D$ for the $r$-th such prime and use the same geometric recurrence for the logarithmic sums, now with $K>3D$.
 
 More generally, if $f(q)\ge0$ and $f(q)=o(q)$, then for a density-one set of primes $q$, every mixed power at most $\exp(f(q))$ occurs. Apply the product estimate with $T=\max(2,\lceil\exp(\max_{q\le X} f(q))\rceil)$. The logarithm of this threshold is $o(X)$. Each exceptional prime above $\sqrt X$ contributes at least $\tfrac12\log X$ to the log of the product, so there are $o(X/\log X)$ such exceptions. The smaller primes contribute at most $\sqrt X$ to the count. The central-binomial inequality above gives $\pi(X)\gg X/\log X$. For example, for every fixed $0<\gamma<1$, almost every prime $q$ admits **all** exponent pairs $1\le a,c\le q^\gamma$ by taking $f(q)=q^\gamma(\log p+\log q)$.
+
+
+
+## Maximum number of distinct prime factors
+
+Write $K(N)=\max_{0\le i<N}\omega(b(i))$, where $\omega$ counts distinct prime divisors. Then
+
+$$
+K(N)\sim\frac{\log N}{\log\log N}.
+$$
+
+For the lower bound, take $M=2^E$, which occurs by index $i_0\le4M-8$. Every label at an index at most $i_0$ is at most $2^{2E+9}$ by the quadratic label bound. The product of a current label and its at most three earlier neighbor labels is at most $2^{36+8E}$. At most $36+8E$ distinct primes can divide this product, since the product of those distinct primes is a divisor and each prime is at least 2.
+
+Let $L=37+8E$ and $t=1+\lceil\log_2 p_L\rceil$, where $p_L$ is the $L$-th prime. At each step choose a prime $q$ from the first $L$ primes outside the support of the current label and its earlier neighbor labels. Starting from the occurrence of $2^E$, construct labels
+
+$$
+B_r=2^{E-rt}\prod_{s=1}^r q_s,
+\qquad 0\le r\le\left\lfloor\frac{E-1}{t}\right\rfloor.
+$$
+
+At a step the new target is $B_rq/2^t$, strictly smaller than $B_r$. It retains a factor of 2. Every old prime in the target already divides the current label and hence avoids its earlier neighbors. The newly added prime avoids those neighbors by choice. If the target were still unused, it would be a smaller eligible label. It therefore occurs strictly earlier, within the same prefix. This also keeps all the chosen primes distinct.
+
+The last target has $\lceil E/t\rceil$ prime factors. With $E=\lfloor\log_2(N/4)\rfloor$ its witness index is less than $N$. The elementary prime estimate $p_j=O(j\log(j+1))$, along with $p_j\ge j+1$, yields $t\sim\log_2 E$. Hence $K(N)\ge(1-o(1))\log N/\log\log N$. For an explicit lower bound with $E\ge4$, one may also take $t=12+2\lceil\log_2 E\rceil$, since $L\le18E$ and $p_L\le8L^2<2^t$.
+
+For the upper bound, a label with $r$ distinct prime factors is at least $r!$, while all labels in the first $N$ positions are $O(N\log N)$. The inequality $\log(r!)\ge r\log r-r$ gives $r(\log r-1)\le\log N+O(\log\log N)$. Taking $r=(1+\epsilon)\log N/\log\log N$ for any fixed $\epsilon>0$ would eventually violate the bound. This proves the matching upper bound.
+
+Lean verifies the finite construction for any sufficiently large pool of small primes, an explicit prefix witness for every prescribed factor count, and the factorial bound. The displayed asymptotic uses the elementary estimates above.
 
 
 

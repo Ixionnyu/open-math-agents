@@ -4,7 +4,8 @@ import Mathlib
 # OEIS A397826: greedy coprime-neighbor numbers on a hexagon spiral, starting with 2
 
 Source: https://oeis.org/A397826
-Credit: Sudharsan Rajendiran
+OEIS sequence author: Scott R. Shannon.
+Upstream Lean statement credit: Sudharsan Rajendiran.
 
 A397826: `a(1) = 2`; for `n > 1`, `a(n)` is the smallest unused number greater than 2, placed on a
 hexagon spiral, that is coprime to every earlier term adjacent to it on the spiral (the entry's
@@ -1214,3 +1215,287 @@ end OMA.A397826
 #print axioms OMA.A397826.prime_power_index_le
 #print axioms OMA.A397826.bounded_exceptional_product
 #print axioms OMA.A397826.logarithmic_exceptional_product
+
+
+namespace OMA.A397826
+
+/-- A positive integer bounded by `2^K` omits some prime below any cutoff
+having more than `K` primes. -/
+lemma exists_prime_le_not_dvd_of_power_bound {B n K : ℕ} (hB : K < B.primesLE.card)
+    (hn : 0 < n) (hD : n ≤ 2 ^ K) : ∃ q ≤ B, q.Prime ∧ ¬ q ∣ n := by
+  by_contra habsent
+  have hdiv : (∏ q ∈ B.primesLE, q) ∣ n := by
+    apply Finset.prod_dvd_of_isRelPrime
+    · intro q hq r hr hne
+      have hqPrime := (Nat.mem_primesLE.mp hq).2
+      have hrPrime := (Nat.mem_primesLE.mp hr).2
+      exact Nat.coprime_iff_isRelPrime.mp ((Nat.coprime_primes hqPrime hrPrime).mpr hne)
+    · intro q hq
+      obtain ⟨hqB, hqPrime⟩ := Nat.mem_primesLE.mp hq
+      by_contra hqNotDvd
+      exact habsent ⟨q, hqB, hqPrime, hqNotDvd⟩
+  have hLower : 2 ^ B.primesLE.card ≤ ∏ q ∈ B.primesLE, q := by
+    calc
+      2 ^ B.primesLE.card = ∏ _q ∈ B.primesLE, 2 := by simp
+      _ ≤ ∏ q ∈ B.primesLE, q := by
+        apply Finset.prod_le_prod'
+        intro q hq
+        exact (Nat.mem_primesLE.mp hq).2.two_le
+  exact (Nat.pow_lt_pow_right (by decide : 1 < (2 : ℕ)) hB).not_ge
+    (hLower.trans ((Nat.le_of_dvd hn hdiv).trans hD))
+
+/-- Explicit prime supply for the distinct prime-factor growth construction. -/
+lemma many_primes_for_distinct_factor_growth (r : ℕ) :
+    let t := 32 * (r + 1)
+    let E := (r + 1) * t + 1
+    36 + 8 * E < (2 ^ t).primesLE.card := by
+  let t := 32 * (r + 1)
+  let E := (r + 1) * t + 1
+  let K := 36 + 8 * E
+  change K < (2 ^ t).primesLE.card
+  have hK : K + 1 ≤ 512 * (r + 1) ^ 2 := by
+    dsimp [K, E, t]
+    nlinarith
+  have hR : r + 1 ≤ 2 ^ r := succ_le_two_pow r
+  have hForm : (512 : ℕ) * (2 ^ r) ^ 2 = 2 ^ (9 + r * 2) := by
+    rw [pow_add, pow_mul]
+    rfl
+  have hbound : 8 * (K + 1) ^ 2 ≤ 2 ^ t := by
+    calc
+      8 * (K + 1) ^ 2 ≤ 8 * (512 * (r + 1) ^ 2) ^ 2 :=
+        Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hK _)
+      _ ≤ 8 * (512 * (2 ^ r) ^ 2) ^ 2 :=
+        Nat.mul_le_mul_left _ (Nat.pow_le_pow_left
+          (Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hR _)) _)
+      _ = 2 ^ (3 + (9 + r * 2) * 2) := by
+        calc
+          8 * (512 * (2 ^ r) ^ 2) ^ 2 = (2 : ℕ) ^ 3 * (2 ^ (9 + r * 2)) ^ 2 :=
+            congrArg (fun x : ℕ => 8 * x ^ 2) hForm
+          _ = 2 ^ (3 + (9 + r * 2) * 2) := by rw [← pow_mul, ← pow_add]
+      _ ≤ 2 ^ t := by
+        apply Nat.pow_le_pow_right (by decide)
+        dsimp [t]
+        omega
+  exact (many_primes_le_quadratic K).trans_le
+    (Finset.card_le_card (Nat.primesLE_mono hbound))
+
+end OMA.A397826
+
+#print axioms OMA.A397826.exists_prime_le_not_dvd_of_power_bound
+#print axioms OMA.A397826.many_primes_for_distinct_factor_growth
+
+namespace OMA.A397826
+
+private lemma occurs_by_of_prime_support_extension {i m q : ℕ} (hm : 2 ≤ m)
+    (hle : m ≤ b i)
+    (hs : ∀ p : ℕ, p.Prime → p ∣ m → p ∣ b i ∨ p = q)
+    (hfree : ∀ j < i, Adj (pos j) (pos i) → ¬ q ∣ b j) :
+    ∃ j ≤ i, b j = m := by
+  by_cases hm2 : m = 2
+  · exact ⟨0, Nat.zero_le _, b_zero.trans hm2.symm⟩
+  have hi : i ≠ 0 := by
+    rintro rfl
+    rw [b_zero] at hle
+    omega
+  by_cases hmem : m ∈ tab i
+  · obtain ⟨j, hj, hjm⟩ := occurs_lt hmem
+    exact ⟨j, hj.le, hjm⟩
+  have hleast := label_isLeast hi
+  have heligible : m ∈ eligible i := by
+    refine ⟨by omega, hmem, ?_⟩
+    intro j hj hadj
+    rw [tab_getD_eq_label hj]
+    by_contra hcop
+    obtain ⟨p, hp, hpm, hpj⟩ := Nat.Prime.not_coprime_iff_dvd.mp hcop
+    rcases hs p hp hpm with hpi | rfl
+    · have hvalid := hleast.1.2.2 j hj hadj
+      rw [tab_getD_eq_label hj] at hvalid
+      exact (Nat.Prime.not_coprime_iff_dvd.mpr ⟨p, hp, hpi, hpj⟩) hvalid
+    · exact hfree j hj hadj hpj
+  exact ⟨i, le_rfl, le_antisymm (hleast.2 heligible) hle⟩
+
+private lemma occurrences_extend_support {i e t q : ℕ} {S : Finset ℕ}
+    (he : 0 < e) (hq : q.Prime) (hqS : q ∉ S) (hqt : q ≤ 2 ^ t)
+    (hS : ∀ r ∈ S, r.Prime) (hlabel : b i = 2 ^ (e + t) * ∏ r ∈ S, r)
+    (hfree : ∀ j < i, Adj (pos j) (pos i) → ¬ q ∣ b j) :
+    ∃ j ≤ i, b j = 2 ^ e * ∏ r ∈ insert q S, r := by
+  let base := 2 ^ e * ∏ r ∈ S, r
+  have hc : b i = base * 2 ^ t := by rw [hlabel, pow_add]; dsimp [base]; ring
+  have hprod_pos : 0 < ∏ r ∈ S, r := Finset.prod_pos fun r hr => (hS r hr).pos
+  have hbase : 2 ≤ base := by
+    have hpow : 2 ≤ 2 ^ e := two_le_prime_pow Nat.prime_two he
+    exact hpow.trans (by dsimp [base]; simpa using Nat.mul_le_mul_left (2 ^ e) hprod_pos)
+  have hmin : 2 ≤ base * q :=
+    hbase.trans (by simpa using Nat.mul_le_mul_left base hq.pos)
+  have hle : base * q ≤ b i := hc ▸ Nat.mul_le_mul_left base hqt
+  rw [Finset.prod_insert hqS]
+  have htarget : 2 ^ e * (q * ∏ r ∈ S, r) = base * q := by dsimp [base]; ring
+  rw [htarget]
+  apply occurs_by_of_prime_support_extension hmin hle _ hfree
+  intro r hr hrm
+  rcases hr.dvd_mul.mp hrm with hrd | hrq
+  · exact Or.inl (hrd.trans (hc.symm ▸ Nat.dvd_mul_right base _))
+  · exact Or.inr ((Nat.prime_dvd_prime_iff_eq hr hq).mp hrq)
+
+private lemma prefix_label_power_bound {E j : ℕ} (hj : j ≤ 4 * (2 : ℕ) ^ E) :
+    b j ≤ 2 ^ (2 * E + 9) := by
+  let M := (2 : ℕ) ^ E
+  have hM : 0 < M := by dsimp [M]; positivity
+  have hindex : j + 1 ≤ 8 * M := by omega
+  calc
+    b j ≤ 8 * (j + 1) ^ 2 := label_le_quadratic j
+    _ ≤ 8 * (8 * M) ^ 2 := Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hindex _)
+    _ = 2 ^ (9 : ℕ) * ((2 : ℕ) ^ E) ^ 2 := by dsimp [M]; ring
+    _ = 2 ^ (2 * E + 9) := by rw [← pow_mul, ← pow_add]; congr 1; omega
+
+private lemma blocker_product_power_bound {E i : ℕ} (hi : i ≤ 4 * (2 : ℕ) ^ E) :
+    (∏ j ∈ earlierNeighbors i, b j) * b i ≤ 2 ^ (36 + 8 * E) := by
+  let B := (2 : ℕ) ^ (2 * E + 9)
+  have hB : 0 < B := by dsimp [B]; positivity
+  have hcard := card_earlier_neighbors_le_three i (earlierNeighbors i)
+    (fun _ hj => mem_earlierNeighbors.mp hj)
+  have hprod : (∏ j ∈ earlierNeighbors i, b j) ≤ B ^ 3 := by
+    calc
+      (∏ j ∈ earlierNeighbors i, b j) ≤ ∏ _j ∈ earlierNeighbors i, B := by
+        apply Finset.prod_le_prod'
+        intro j hj
+        exact prefix_label_power_bound ((mem_earlierNeighbors.mp hj).1.le.trans hi)
+      _ = B ^ (earlierNeighbors i).card := by simp
+      _ ≤ B ^ 3 := Nat.pow_le_pow_right hB hcard
+  calc
+    (∏ j ∈ earlierNeighbors i, b j) * b i ≤ B ^ 3 * B :=
+      Nat.mul_le_mul hprod (prefix_label_power_bound hi)
+    _ = B ^ 4 := (pow_succ B 3).symm
+    _ = 2 ^ (36 + 8 * E) := by dsimp [B]; rw [← pow_mul]; congr 1; omega
+
+end OMA.A397826
+
+namespace OMA.A397826
+
+/-- Every sufficient pool of small primes allows repeated support extension starting
+from an occurrence of `2^E`. -/
+theorem many_prime_factors_by {r E t : ℕ} (hreserve : r * t < E)
+    (hcount : 36 + 8 * E < ((2 : ℕ) ^ t).primesLE.card) :
+    ∃ i ≤ 4 * (2 : ℕ) ^ E, r + 1 ≤ (b i).primeFactors.card := by
+  have hE : 0 < E := by omega
+  obtain ⟨i0, hi0, hi0eq⟩ := prime_power_index_le Nat.prime_two hE
+  let M := (2 : ℕ) ^ E
+  have hi0_bound : i0 ≤ 4 * M := by
+    change i0 ≤ (M - 2) + 6 * (M / 2 - 1) at hi0
+    have hdiv := Nat.div_mul_le_self M 2
+    omega
+  have construct : ∀ k ≤ r, ∃ i ≤ i0, ∃ S : Finset ℕ,
+      (∀ q ∈ S, q.Prime) ∧ 2 ∉ S ∧ S.card = k ∧
+      b i = 2 ^ (E - k * t) * ∏ q ∈ S, q := by
+    intro k
+    induction k with
+    | zero =>
+      intro _
+      refine ⟨i0, le_rfl, ∅, by simp, by simp, by simp, ?_⟩
+      simpa using hi0eq
+    | succ k ih =>
+      intro hk
+      obtain ⟨i, hii0, S, hS, hS2, hScard, hlabel⟩ := ih (by omega)
+      let D := (∏ j ∈ earlierNeighbors i, b j) * b i
+      have hDpos : 0 < D := by
+        apply Nat.mul_pos
+        · apply Finset.prod_pos
+          intro j _
+          have := two_le_label j
+          omega
+        · have := two_le_label i
+          omega
+      have hD : D ≤ 2 ^ (36 + 8 * E) := blocker_product_power_bound (hii0.trans hi0_bound)
+      obtain ⟨q, hqt, hq, havoid⟩ := exists_prime_le_not_dvd_of_power_bound hcount hDpos hD
+      have hqbi : ¬ q ∣ b i := fun h => havoid (h.trans (Nat.dvd_mul_left _ _))
+      have hqS : q ∉ S := by
+        intro hqmem
+        apply hqbi
+        rw [hlabel]
+        exact (Finset.dvd_prod_of_mem id hqmem).trans (Nat.dvd_mul_left _ _)
+      have hq2 : q ≠ 2 := by
+        intro heq
+        apply hqbi
+        rw [heq, hlabel]
+        apply (dvd_pow_self 2 _).trans (Nat.dvd_mul_right _ _)
+        have hkt := Nat.mul_le_mul_right t (show k ≤ r by omega)
+        omega
+      have hfree : ∀ j < i, Adj (pos j) (pos i) → ¬ q ∣ b j := by
+        intro j hj hadj hdvd
+        apply havoid
+        exact (hdvd.trans (Finset.dvd_prod_of_mem b
+          (mem_earlierNeighbors.mpr ⟨hj, hadj⟩))).trans (Nat.dvd_mul_right _ _)
+      have hnext_mul := Nat.mul_le_mul_right t hk
+      have hnext : 0 < E - (k + 1) * t := by omega
+      have hsplit : E - k * t = (E - (k + 1) * t) + t := by
+        have hsum : k * t + t ≤ r * t := by
+          simpa only [Nat.succ_mul] using hnext_mul
+        rw [Nat.add_mul, one_mul]
+        omega
+      rw [hsplit] at hlabel
+      obtain ⟨j, hji, hjlabel⟩ := occurrences_extend_support hnext hq hqS hqt hS hlabel hfree
+      refine ⟨j, hji.trans hii0, insert q S, ?_, ?_, ?_, hjlabel⟩
+      · intro p hp
+        rcases Finset.mem_insert.mp hp with rfl | hp
+        · exact hq
+        · exact hS p hp
+      · simp [hq2.symm, hS2]
+      · rw [Finset.card_insert_of_notMem hqS, hScard]
+  obtain ⟨i, hii0, S, hS, hS2, hScard, hlabel⟩ := construct r le_rfl
+  have hbi : b i ≠ 0 := by have := two_le_label i; omega
+  have hsubset : insert 2 S ⊆ (b i).primeFactors := by
+    intro q hq
+    rw [Nat.mem_primeFactors_of_ne_zero hbi]
+    rcases Finset.mem_insert.mp hq with rfl | hq
+    · refine ⟨Nat.prime_two, ?_⟩
+      rw [hlabel]
+      exact (dvd_pow_self 2 (by omega : E - r * t ≠ 0)).trans (Nat.dvd_mul_right _ _)
+    · refine ⟨hS q hq, ?_⟩
+      rw [hlabel]
+      exact (Finset.dvd_prod_of_mem id hq).trans (Nat.dvd_mul_left _ _)
+  refine ⟨i, hii0.trans hi0_bound, ?_⟩
+  calc
+    r + 1 = (insert 2 S).card := by rw [Finset.card_insert_of_notMem hS2, hScard]
+    _ ≤ (b i).primeFactors.card := Finset.card_le_card hsubset
+
+/-- Every prescribed number of distinct prime factors has an explicit prefix witness. -/
+theorem arbitrarily_many_prime_factors (r : ℕ) :
+    ∃ i ≤ 4 * (2 : ℕ) ^ (32 * (r + 1) ^ 2 + 1), r + 1 ≤ (b i).primeFactors.card := by
+  let t := 32 * (r + 1)
+  let E := (r + 1) * t + 1
+  have hr : r * t < E := by dsimp [E]; rw [Nat.add_mul, one_mul]; omega
+  have hcount : 36 + 8 * E < ((2 : ℕ) ^ t).primesLE.card :=
+    many_primes_for_distinct_factor_growth r
+  have hE : E = 32 * (r + 1) ^ 2 + 1 := by dsimp [E, t]; ring
+  obtain ⟨i, hi, hcard⟩ := many_prime_factors_by hr hcount
+  exact ⟨i, hE ▸ hi, hcard⟩
+
+private lemma factorial_card_le_prod_of_positive (S : Finset ℕ) :
+    (∀ p ∈ S, 0 < p) → S.card.factorial ≤ ∏ p ∈ S, p := by
+  induction S using Finset.induction_on_max with
+  | empty => simp
+  | insert p S hlarge ih =>
+    intro hpositive
+    have hnot : p ∉ S := fun hp => (hlarge p hp).false
+    have hsubset : insert p S ⊆ Finset.Icc 1 p := by
+      intro q hq
+      refine Finset.mem_Icc.mpr ⟨hpositive q hq, ?_⟩
+      rcases Finset.mem_insert.mp hq with rfl | hq'
+      · exact le_rfl
+      · exact (hlarge q hq').le
+    have hcard : S.card + 1 ≤ p := by
+      simpa [Finset.card_insert_of_notMem hnot] using (Finset.card_le_card hsubset)
+    rw [Finset.card_insert_of_notMem hnot, Finset.prod_insert hnot, Nat.factorial_succ]
+    exact Nat.mul_le_mul hcard (ih fun q hq => hpositive q (Finset.mem_insert_of_mem hq))
+
+/-- The factorial of the number of distinct prime divisors is at most the label. -/
+theorem factorial_prime_factor_count_le_label (i : ℕ) : (b i).primeFactors.card.factorial ≤ b i := by
+  have hlabel : 0 < b i := by have := two_le_label i; omega
+  exact (factorial_card_le_prod_of_positive _ (fun p hp => (Nat.mem_primeFactors.mp hp).1.pos)).trans
+    (Nat.le_of_dvd hlabel (Nat.prod_primeFactors_dvd _))
+
+end OMA.A397826
+
+#print axioms OMA.A397826.many_prime_factors_by
+#print axioms OMA.A397826.arbitrarily_many_prime_factors
+#print axioms OMA.A397826.factorial_prime_factor_count_le_label

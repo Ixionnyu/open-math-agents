@@ -77,4 +77,14 @@ Lean verifies the finite construction for any sufficiently large pool of small p
 
 
 
+## A bounded-degree counterexample to full coverage
+
+The factor-count asymptotic extends to greedy coprime labeling of any infinite graph of maximum degree $\Delta<\infty$ with a fixed enumeration and labels starting at 2. A prefix omitting $M=p^e$ contains at most $M/p-1$ multiples of $p$, each blocking at most $\Delta$ later cells, and at most $M-2$ smaller labels. Thus $M$ occurs by index $(M-2)+\Delta(M/p-1)$. The proof of the factor-count asymptotic then goes through with the prime pool adjusted for $\Delta$. The product of a current label and the at most $\Delta$ earlier neighbor labels still has only $O_\Delta(E)$ distinct prime divisors at indices through the first occurrence of $2^E$.
+
+For full coverage, the shape of the graph matters. Take the vertices $n\ge2$ with $6\nmid n$, in increasing order. Vertex 2 is the root. Give residues 1, 3, 4, and 5 modulo 6 the parents $n-3,n-1,n-1,n-1$, respectively. For $n=6k+2$ with $k\ge1$, use parent $3k$ when $k$ is odd and $3(k+1)$ when $k$ is even. Each parent is earlier, divisible by 2 or 3, and coprime to its child. In the last case the parent is odd and the difference between $n$ and twice its parent is 2 or $-4$.
+
+A residue-3 vertex has at most three children, a residue-4 vertex at most two, and a residue-2 vertex at most one. Repeated parent steps reach 2 because the vertex numbers decrease. A cycle would give its largest vertex two earlier neighbors, so this graph is a tree of maximum degree four. At vertex $n$, assume that all earlier greedy labels are their vertex numbers. Every smaller unused label is a multiple of 6, and the parent blocks it. The label $n$ itself is unused and coprime to its parent, so the greedy sequence is exactly the enumerated vertex numbers. It therefore omits every multiple of 6 even though all prime powers occur. The Lean companion **A397826TreeCounterexample.lean** verifies the exact indexed greedy sequence, the degree bound, and that the graph is a tree.
+
+
+
 The Lean file checks the indexing bound, the local criterion for mixed powers, and an explicit upper bound on the product of exceptional primes. The logarithmic counting argument above uses those bounds and elementary estimates. Run **lake env lean A397826Quantitative.lean** from a project with Mathlib to check the file and audit its axioms.

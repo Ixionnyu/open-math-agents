@@ -2,7 +2,7 @@ import OMAReductions.R_oeis_a126326_R1
 
 /- For the recurrence from https://github.com/lefttosolve2/open-math-agents/pull/125829,
    powers with exponents two through ten of late terms lie strictly between consecutive candidates.
-   A complementary valuation argument eliminates all powers for the first term of each pair. The exact finite base cases are checked by the kernel. -/
+   Valuations eliminate all powers for the first term of each pair. A finite congruence certificate rules out all even powers for the second term. -/
 
 namespace OMA.A126326
 
@@ -774,45 +774,6 @@ theorem second_residues_mod_nine (y : ℕ → ℕ)
   rw [eq_t n, ← t_periodic.map_mod_nat]
   constructor <;> intro h <;> rw [h] <;> decide +kernel
 
-/-- A square second term in the exceptional class can occur only in three classes modulo 120. -/
-theorem second_square_classes (y : ℕ → ℕ)
-    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
-    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
-    (n : ℕ) (hn : n % 12 = 1) (u : ℕ) (hu : u ^ 2 = y n) :
-    n % 120 = 25 ∨ n % 120 = 61 ∨ n % 120 = 73 := by
-  let advance (p : ZMod 41 × ZMod 41 × ZMod 41) :=
-    (p.2.1, p.2.2, 2 * p.2.2 + 4 * p.2.1 - 2 * p.1)
-  let seed : ZMod 41 × ZMod 41 × ZMod 41 := (19556, 61552, 188140)
-  let t (i : ℕ) := advance^[i] seed
-  have step (i : ℕ) : t (i + 1) = advance (t i) := Function.iterate_succ_apply' _ _ _
-  have rec_t (i : ℕ) : (t (i + 3)).1 = 2 * (t (i + 2)).1 + 4 * (t (i + 1)).1 - 2 * (t i).1 := by
-    rw [step (i + 2), step (i + 1), step i]
-  have periodic : Function.Periodic t 40 := by
-    intro i
-    have cycle : advance^[40] seed = seed := by decide +kernel
-    dsimp only [t]
-    rw [Function.iterate_add_apply, cycle]
-  have rec_y (i : ℕ) : (y (i + 3) : ZMod 41) =
-      2 * y (i + 2) + 4 * y (i + 1) - 2 * y i := by
-    have h := congrArg (Int.castRingHom (ZMod 41)) (hy i)
-    simpa only [map_add, map_sub, map_mul, Int.coe_castRingHom, Int.cast_natCast, Int.cast_ofNat] using h
-  have eq_t (i : ℕ) : (y i : ZMod 41) = (t i).1 := by
-    induction i using Nat.strong_induction_on with
-    | h i ih =>
-      by_cases small : i < 3
-      · interval_cases i
-        · rw [hy0]; decide +kernel
-        · rw [hy1]; decide +kernel
-        · rw [hy2]; decide +kernel
-      · obtain ⟨a, rfl⟩ : ∃ a, i = a + 3 := ⟨i - 3, by omega⟩
-        rw [rec_y, rec_t, ih (a + 2) (by omega), ih (a + 1) (by omega), ih a (by omega)]
-  have square_table : ∀ i : Fin 40, i.val % 4 = 1 → ∀ a : ZMod 41, a ^ 2 = (t i).1 →
-      i.val = 21 ∨ i.val = 25 ∨ i.val = 33 := by decide +kernel
-  have cast_square : (u : ZMod 41) ^ 2 = (t (n % 40)).1 := by
-    rw [← Nat.cast_pow, hu, eq_t, periodic.map_mod_nat]
-  rcases square_table ⟨n % 40, Nat.mod_lt _ (by decide)⟩ (by dsimp; omega) u cast_square with h | h | h
-  all_goals dsimp at h; omega
-
 theorem power_ne_five_mod_nine (a : ZMod 9) {j : ℕ} (h : Even j ∨ 3 ∣ j) : a ^ j ≠ 5 := by
   have nonsquare : ∀ b : ZMod 9, b ^ 2 ≠ 5 := by decide +kernel
   have noncube : ∀ b : ZMod 9, b ^ 3 ≠ 5 := by decide +kernel
@@ -866,6 +827,194 @@ private theorem recurrence_scaled_triples (y : ℕ → ℤ)
     simp only [step]
     exact ⟨by ring, by ring, by ring⟩
 
+private theorem isSquare_of_square_mul_int {a b : ℤ} (ha : a ≠ 0)
+    (h : IsSquare (a ^ 2 * b)) : IsSquare b := by
+  obtain ⟨r, hr⟩ := h
+  have hd : a ^ 2 ∣ r ^ 2 := ⟨b, by simpa [pow_two] using hr.symm⟩
+  obtain ⟨u, hu⟩ := (UniqueFactorizationMonoid.pow_dvd_pow_iff_dvd (by decide : 2 ≠ 0)).mp hd
+  refine ⟨u, mul_left_cancel₀ (pow_ne_zero 2 ha) ?_⟩
+  rw [hr, hu]
+  ring
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+/-- At an index `12 * t + 1` with even `t`, a square forces `t % 8 = 2`. -/
+theorem second_pair_even_square_guard_int (y : ℕ → ℤ)
+    (hy : ∀ i, y (i + 3) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (h0 : y 0 = 19556) (h1 : y 1 = 61552) (h2 : y 2 = 188140)
+    (t : ℕ) (ht : Even t) (hs : IsSquare (y (12 * t + 1))) : t % 8 = 2 := by
+  let step {R : Type} [Ring R] (z : R × R × R) :=
+    (-z.1 + 2 * z.2.1 + z.2.2,
+     -2 * z.1 + 3 * z.2.1 + 4 * z.2.2,
+     -8 * z.1 + 14 * z.2.1 + 11 * z.2.2)
+  let ints (k : ℕ) : ℤ × ℤ × ℤ := step^[k] (y 0, y 1, y 2)
+  let mods (k : ℕ) : ZMod 128 × ZMod 128 × ZMod 128 := step^[k] (100, 112, 108)
+  let reduce (z : ℤ × ℤ × ℤ) : ZMod 128 × ZMod 128 × ZMod 128 := (z.1, z.2.1, z.2.2)
+  have commute (z : ℤ × ℤ × ℤ) : reduce (step z) = step (reduce z) := by simp [step, reduce]
+  have bridge (k : ℕ) : reduce (ints k) = mods k := by
+    induction k with
+    | zero =>
+      simp only [ints, mods, Function.iterate_zero, id_eq, h0, h1, h2]
+      decide +kernel
+    | succ k ih =>
+      have hleft : ints (k + 1) = step (ints k) := Function.iterate_succ_apply' _ _ _
+      have hright : mods (k + 1) = step (mods k) := Function.iterate_succ_apply' _ _ _
+      rw [hleft, hright, commute, ih]
+  let stride (k : ℕ) := mods (4 * k)
+  have periodic : Function.Periodic stride 8 := by
+    intro k
+    have hcycle : step^[32] (100, 112, 108) =
+        ((100, 112, 108) : ZMod 128 × ZMod 128 × ZMod 128) := by decide +kernel
+    change step^[4 * (k + 8)] (100, 112, 108) =
+      step^[4 * k] ((100, 112, 108) : ZMod 128 × ZMod 128 × ZMod 128)
+    rw [show 4 * (k + 8) = 4 * k + 32 by omega, Function.iterate_add_apply, hcycle]
+  have table (j : Fin 8) : j.val % 2 = 0 → j.val ≠ 2 →
+      ∀ a : ZMod 128, (stride j).2.1 ≠ a * a := by
+    fin_cases j <;> decide +kernel
+  have hscaled := (recurrence_scaled_triples y hy (4 * t)).2.1
+  change y (3 * (4 * t) + 1) = (2 : ℤ) ^ (4 * t) * (ints (4 * t)).2.1 at hscaled
+  rw [show 3 * (4 * t) = 12 * t by omega] at hscaled
+  have hsquare : IsSquare ((ints (4 * t)).2.1) := by
+    apply isSquare_of_square_mul_int (a := (2 : ℤ) ^ (2 * t)) (by positivity)
+    rwa [← pow_mul, show 2 * t * 2 = 4 * t by omega, ← hscaled]
+  obtain ⟨w, hw⟩ := hsquare
+  have hcast : ((ints (4 * t)).2.1 : ZMod 128) = (w : ZMod 128) * w := by
+    simpa only [Int.cast_mul] using congrArg (fun z : ℤ => (z : ZMod 128)) hw
+  have hstride : stride (t % 8) = reduce (ints (4 * t)) :=
+    (periodic.map_mod_nat t).trans (bridge (4 * t)).symm
+  by_contra ht2
+  have htEven : t % 8 % 2 = 0 := by
+    obtain ⟨u, hu⟩ := ht
+    omega
+  have hforbid := table ⟨t % 8, Nat.mod_lt _ (by decide)⟩ htEven ht2 (w : ZMod 128)
+  change (stride (t % 8)).2.1 ≠ (w : ZMod 128) * w at hforbid
+  rw [hstride] at hforbid
+  exact hforbid hcast
+
+
+/- The second recurrence has no square at index `12 * t + 1` when an even `t`
+must be congruent to two modulo eight. -/
+set_option maxRecDepth 30000 in
+set_option maxHeartbeats 5000000 in
+theorem odd_prime_square_impossible (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
+    (t q : ℕ) (hguard : Even t → t % 8 = 2) (hq : q ^ 2 = y (12 * t + 1)) :
+    False := by
+  let advanceResidue (p : ℕ) (s : ZMod p × ZMod p × ZMod p) :
+      ZMod p × ZMod p × ZMod p :=
+    (s.2.1, s.2.2, 2 * s.2.2 + 4 * s.2.1 - 2 * s.1)
+  let residueState (p n : ℕ) : ZMod p × ZMod p × ZMod p :=
+    (advanceResidue p)^[n] (19556, 61552, 188140)
+  let squareResidues (p : ℕ) : List ℕ :=
+    (List.range p).map (fun r => r * r % p)
+  let allowedResidues (p period : ℕ) : List ℕ :=
+    (List.range period).filter
+      (fun r => (squareResidues p).contains (residueState p (12 * r)).2.1.val)
+  have residueState_eq (p n : ℕ) :
+      residueState p n = ((y n : ZMod p), (y (n + 1) : ZMod p), (y (n + 2) : ZMod p)) := by
+    induction n with
+    | zero => simp [residueState, hy0, hy1, hy2]
+    | succ n ih =>
+      have h := congrArg (Int.castRingHom (ZMod p)) (hy n)
+      have hcast : (y (n + 3) : ZMod p) =
+          2 * (y (n + 2) : ZMod p) + 4 * (y (n + 1) : ZMod p) - 2 * (y n : ZMod p) := by
+        simpa only [map_add, map_sub, map_mul, Int.coe_castRingHom, Int.cast_natCast, Int.cast_ofNat]
+          using h
+      change (advanceResidue p)^[n + 1] (19556, 61552, 188140) = _
+      rw [Function.iterate_succ_apply']
+      change advanceResidue p (residueState p n) = _
+      rw [ih]
+      simp only [advanceResidue, Nat.add_assoc, hcast]
+  have residueState_periodic {p period : ℕ}
+      (cycle : residueState p (12 * period) = residueState p 0) :
+      Function.Periodic (fun r => residueState p (12 * r)) period := by
+    intro r
+    change (advanceResidue p)^[12 * (r + period)] (19556, 61552, 188140) = _
+    rw [Nat.mul_add, Function.iterate_add_apply]
+    change (advanceResidue p)^[12 * r] (residueState p (12 * period)) = _
+    rw [cycle]
+    rfl
+  have hs (p : ℕ) : (q : ZMod p) ^ 2 = (y (12 * t + 1) : ZMod p) := by
+    simpa only [Nat.cast_pow] using congrArg (fun z : ℕ => (z : ZMod p)) hq
+  have residue_mem_of_square (p period : ℕ) [NeZero p] (hperiod : 0 < period)
+      (cycle : residueState p (12 * period) = residueState p 0) :
+      t % period ∈ allowedResidues p period := by
+    have hstate := (residueState_periodic cycle).map_mod_nat t
+    have hval : (residueState p (12 * (t % period))).2.1.val =
+        (y (12 * t + 1) : ZMod p).val := by
+      rw [hstate, residueState_eq]
+    simp only [allowedResidues, List.mem_filter, List.mem_range, List.contains_iff_mem]
+    refine ⟨Nat.mod_lt _ hperiod, ?_⟩
+    rw [hval, ← hs p, pow_two, ZMod.val_mul]
+    exact List.mem_map.mpr ⟨(q : ZMod p).val, List.mem_range.mpr (ZMod.val_lt _), rfl⟩
+  have allowed7 : allowedResidues 7 57 =
+      [0, 3, 8, 13, 15, 16, 17, 19, 22, 27, 32, 34, 35, 36, 38, 41, 46, 51, 53, 54, 55] := by
+    decide +kernel
+  have allowed11 : allowedResidues 11 95 =
+      [3, 4, 6, 11, 22, 23, 25, 30, 41, 42, 44, 49, 60, 61, 63, 68, 79, 80, 82, 87] := by
+    decide +kernel
+  have allowed41 : allowedResidues 41 10 =
+      [2, 5, 6] := by
+    decide +kernel
+  have allowed571 : allowedResidues 571 95 =
+      [3, 7, 9, 10, 11, 12, 13, 16, 17, 21, 24, 26, 29, 30, 35, 38, 39, 41, 43, 44, 46, 48, 52,
+      53, 55, 57, 63, 64, 65, 66, 67, 68, 69, 70, 71, 75, 77, 79, 80, 81, 83, 86, 87, 88, 93, 94] := by
+    decide +kernel
+  have combined570 : ∀ u : Fin 570,
+      u.val % 57 ∈ allowedResidues 7 57 ∧
+      u.val % 95 ∈ allowedResidues 11 95 ∧
+      u.val % 10 ∈ allowedResidues 41 10 ∧
+      u.val % 95 ∈ allowedResidues 571 95 ↔
+      u.val ∈ [136, 326, 516] := by
+    rw [allowed7, allowed11, allowed41, allowed571]
+    decide +kernel
+  have h570 : t % 570 ∈ [136, 326, 516] := by
+    apply (combined570 ⟨t % 570, Nat.mod_lt _ (by decide)⟩).mp
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simpa only [Nat.mod_mod_of_dvd _ (by decide : 57 ∣ 570)] using
+        residue_mem_of_square 7 57 (by decide) (by decide +kernel)
+    · simpa only [Nat.mod_mod_of_dvd _ (by decide : 95 ∣ 570)] using
+        residue_mem_of_square 11 95 (by decide) (by decide +kernel)
+    · simpa only [Nat.mod_mod_of_dvd _ (by decide : 10 ∣ 570)] using
+        residue_mem_of_square 41 10 (by decide) (by decide +kernel)
+    · simpa only [Nat.mod_mod_of_dvd _ (by decide : 95 ∣ 570)] using
+        residue_mem_of_square 571 95 (by decide) (by decide +kernel)
+  have ht : Even t := by
+    rw [even_iff_two_dvd, Nat.dvd_iff_mod_eq_zero, ← Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 570)]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h570
+    rcases h570 with h | h | h <;> rw [h]
+  have h760 : t % 760 = 706 := by
+    have table : ∀ u : Fin 2280, u.val % 570 ∈ [136, 326, 516] → u.val % 8 = 2 →
+        u.val % 760 = 706 := by decide +kernel
+    have h := table ⟨t % 2280, Nat.mod_lt _ (by decide)⟩
+    simp only [Nat.mod_mod_of_dvd _ (by decide : 570 ∣ 2280),
+      Nat.mod_mod_of_dvd _ (by decide : 8 ∣ 2280),
+      Nat.mod_mod_of_dvd _ (by decide : 760 ∣ 2280)] at h
+    exact h h570 (hguard ht)
+  have cycle3041 : residueState 3041 (12 * 760) = residueState 3041 0 := by
+    decide +kernel
+  have hstate := (residueState_periodic cycle3041).map_mod_nat t
+  rw [h760, residueState_eq 3041 (12 * t)] at hstate
+  have hval : (y (12 * t + 1) : ZMod 3041) = 1940 := by
+    have h := congrArg (fun s : ZMod 3041 × ZMod 3041 × ZMod 3041 => s.2.1) hstate
+    change (residueState 3041 (12 * 706)).2.1 = (y (12 * t + 1) : ZMod 3041) at h
+    exact h.symm.trans (by decide +kernel)
+  have hnonsquare : ∀ r : ZMod 3041, r ^ 2 ≠ 1940 := by decide +kernel
+  exact hnonsquare _ ((hs 3041).trans hval)
+
+private theorem no_second_square (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140) (n : ℕ)
+    (hn : n % 12 = 1) (u : ℕ) (hu : u ^ 2 = y n) : False := by
+  obtain ⟨t, rfl⟩ : ∃ t, n = 12 * t + 1 := ⟨n / 12, by omega⟩
+  apply odd_prime_square_impossible y hy hy0 hy1 hy2 t u _ hu
+  intro ht
+  have hs : IsSquare ((y (12 * t + 1) : ℕ) : ℤ) := by
+    refine ⟨(u : ℤ), ?_⟩
+    exact_mod_cast (show y (12 * t + 1) = u * u by rw [← hu, pow_two])
+  exact second_pair_even_square_guard_int (fun i => (y i : ℤ)) hy
+    (by exact_mod_cast hy0) (by exact_mod_cast hy1) (by exact_mod_cast hy2) t ht hs
 private theorem padicValInt_two_pow_mul {z : ℤ} (hz : z ≠ 0) (k : ℕ) :
     padicValInt 2 ((2 : ℤ) ^ k * z) = k + padicValInt 2 z := by
   let primeTwo : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
@@ -985,7 +1134,7 @@ theorem exclude_candidate_powers :
       (∀ j, 2 ≤ j → X k ^ j ≠ Y k) ∧
       (k + 9 < 3 * padicValNat 2 (Y k) → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10) ∧
       (k % 12 = 9 → (Y k : ZMod 9) = 5) ∧ (k % 12 = 10 → (Y k : ZMod 9) = 6) ∧
-      (k % 12 = 1 → ∀ u, u ^ 2 = Y k → k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73) := by
+      (k % 12 = 1 → ∀ u, u ^ 2 ≠ Y k) := by
   intro PairState PairSeed FirstValue SecondValue PairStep q X Y
   have pair_advance (k : ℕ) :
       q (k + 1) = ((q k).1 ++ [X k, Y k], Y k, 2 * (q k).2.1, (q k).2.2.1) := by
@@ -1205,7 +1354,7 @@ theorem exclude_candidate_powers :
   have modNine := second_residues_mod_nine Y yInt y0 y1 y2 k
   refine ⟨?_, fun u j hu hj => excludes_high k u j hu hj, same_pair_power_avoids k,
     highY.mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega),
-    second_square_classes Y yInt y0 y1 y2 k⟩
+    no_second_square Y yInt y0 y1 y2 k⟩
   intro e
   refine ⟨fun u hu => (avoid k e u hu).1, ?_⟩
   intro u hu
@@ -1227,11 +1376,9 @@ theorem finish_power_exclusion {k x y : ℕ} {l : List ℕ}
     (exceptional : k + 9 < 3 * padicValNat 2 y → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10)
     (residue_nine : k % 12 = 9 → (y : ZMod 9) = 5)
     (residue_ten : k % 12 = 10 → (y : ZMod 9) = 6)
-    (square : k % 12 = 1 → ∀ u, u ^ 2 = y → k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73)
+    (square : k % 12 = 1 → ∀ u, u ^ 2 ≠ y)
     (odd : ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧
-      (k % 12 = 1 ∨ (k % 12 = 9 ∧ ¬3 ∣ j)) ∧ u ^ j = y)
-    (even : (k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73) →
-      ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = y) :
+      (k % 12 = 1 ∨ (k % 12 = 9 ∧ ¬3 ∣ j)) ∧ u ^ j = y) :
     (¬∃ u ∈ l, ∃ j : ℕ, 2 ≤ j ∧ u ^ j = x) ∧
     (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 2 ≤ j ∧ u ^ j = y) := by
   have equals_mod_nine {u j : ℕ} (he : u ^ j = y) : (u : ZMod 9) ^ j = (y : ZMod 9) := by
@@ -1265,7 +1412,7 @@ theorem finish_power_exclusion {k x y : ℕ} {l : List ℕ}
       · rcases exceptional (by omega) with hk | hk | hk
         · obtain ⟨v, hv⟩ := heven
           have hsq : (u ^ v) ^ 2 = y := by simpa [← pow_mul, Nat.mul_two, ← hv] using he
-          exact even (square hk _ hsq) ⟨u, hold, j, hj, ⟨v, hv⟩, he⟩
+          exact square hk _ hsq
         · exact none_nine hk (Or.inl heven) he
         · exact none_ten hk (by omega) he
     · obtain rfl := List.mem_singleton.mp hnew
@@ -1277,7 +1424,7 @@ namespace OMA.R_oeis_a126326_R1_H2_R1
 
 open OMA.A126326
 
-/-- For exponent at least eleven, the odd-power cases remaining after the congruence obstructions. -/
+/-- The remaining odd powers at second-term indices congruent to one modulo twelve. -/
 def H1 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -1285,10 +1432,9 @@ def H1 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧
-      (k % 12 = 1 ∨ (k % 12 = 9 ∧ ¬3 ∣ j)) ∧ u ^ j = x + h
+    k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ u ^ j = x + h
 
-/-- For exponent at least twelve, the even-power case in the three residue classes left. -/
+/-- The remaining odd powers at indices congruent to nine have exponent prime to three. -/
 def H2 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -1296,14 +1442,17 @@ def H2 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    (k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73) →
-      ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x + h
+    k % 12 = 9 → ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ ¬3 ∣ j ∧ u ^ j = x + h
 
 theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
-  intro hodd heven k
-  have odd := hodd k
-  have even := heven k
+  intro hodd hother k
+  have less := hodd k
+  have more := hother k
   obtain ⟨bounded, high, same, exceptional, r9, r10, sq⟩ := exclude_candidate_powers k
-  exact finish_power_exclusion (k := k) bounded high same exceptional r9 r10 sq odd even
+  apply finish_power_exclusion (k := k) bounded high same exceptional r9 r10 sq
+  rintro ⟨u, hu, j, hj, hoddj, hk, hpow⟩
+  rcases hk with h | ⟨h, h3⟩
+  · exact less h ⟨u, hu, j, hj, hoddj, hpow⟩
+  · exact more h ⟨u, hu, j, hj, hoddj, h3, hpow⟩
 
 end OMA.R_oeis_a126326_R1_H2_R1

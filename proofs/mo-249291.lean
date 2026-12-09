@@ -1,6 +1,10 @@
 import OMAStatements.S_mo_249291
 import Mathlib
 
+/-! Retains the hemisphere argument of the previous proof, using
+rank–nullity to find the required vector perpendicular to the normal.
+Previous proof: https://github.com/lefttosolve2/open-math-agents/blob/679dc5ee890aa0f12576ab2bfd777f0a01ffd95a/proofs/mo-249291.lean -/
+
 open scoped InnerProductSpace
 
 private lemma mem_ball_iff {m : ℕ} {z c : EuclideanSpace ℝ (Fin (m + 1))} {r : ℝ} (hz : ‖z‖ = 1)
@@ -24,18 +28,12 @@ theorem OMA.solution : type_of% @OMA.S_mo_249291.main := by
       real_inner_smul_left, real_inner_smul_left]
     nlinarith
   · exfalso
-    let e0 : EuclideanSpace ℝ (Fin (m + 1)) := EuclideanSpace.single 0 1
-    let i1 : Fin (m + 1) := ⟨1, by omega⟩
-    let e1 : EuclideanSpace ℝ (Fin (m + 1)) := EuclideanSpace.single i1 1
-    obtain ⟨u, hu0, hue⟩ : ∃ u : EuclideanSpace ℝ (Fin (m + 1)), u ≠ 0 ∧ ⟪u, e⟫_ℝ = 0 := by
-      by_cases h0 : ⟪e0, e⟫_ℝ = 0
-      · exact ⟨e0, by simp [e0], h0⟩
-      · refine ⟨⟪e1, e⟫_ℝ • e0 - ⟪e0, e⟫_ℝ • e1, fun h => h0 ?_, ?_⟩
-        · have := congrArg (⟪·, e1⟫_ℝ) h
-          simp [e0, e1, i1, inner_sub_left, real_inner_smul_left,
-            EuclideanSpace.inner_single_left, Fin.ext_iff] at this h0
-          exact absurd this h0
-        · rw [inner_sub_left, real_inner_smul_left, real_inner_smul_left]; ring
+    let f := innerₗ (EuclideanSpace ℝ (Fin (m + 1))) e
+    have hker : f.ker ≠ ⊥ := LinearMap.ker_ne_bot_of_finrank_lt (by simpa using Nat.lt_succ_of_le hm)
+    obtain ⟨u, hu, hu0⟩ := Submodule.exists_mem_ne_zero_of_ne_bot hker
+    have hue : ⟪u, e⟫_ℝ = 0 := by
+      rw [real_inner_comm]
+      exact LinearMap.mem_ker.mp hu
     let z := ‖u‖⁻¹ • u
     have hz1 : ‖z‖ = 1 := norm_smul_inv_norm hu0
     have hze : ⟪z, e⟫_ℝ = 0 := by simp [z, real_inner_smul_left, hue]

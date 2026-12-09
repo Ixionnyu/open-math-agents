@@ -2,8 +2,9 @@ import OMAStatements.S_mse_5025318
 
 /-!
 Retains @romechenko’s counterexample proof #16491. Standard localization clears
-both polynomial denominators simultaneously; the modular collision argument is
-unchanged. Statement: @pyaf, #12730.
+both polynomial denominators simultaneously. A prime modulus makes division
+by their common denominator immediate. Statement: @pyaf, #12730.
+Previous proof: https://github.com/lefttosolve2/open-math-agents/blob/c86fc49b3a8b803a02452ce88d9f8da1d99ccbc6/proofs/mse-5025318.lean
 -/
 
 open MvPolynomial
@@ -82,34 +83,21 @@ theorem OMA.disproof : ¬ (type_of% @OMA.S_mse_5025318.main) := by
   obtain ⟨a, ha⟩ := e ⟨a₀, j hF ha₀⟩
   obtain ⟨b, hb⟩ := e ⟨b₀, j hG hb₀⟩
   obtain ⟨x, y, hx, hy⟩ := m a b
-  let t := x + d + 1
-  let q := d * t + 1
-  have hq : 0 < q := by dsimp [q]; positivity
-  let : NeZero q := ⟨hq.ne'⟩
-  have E : x + d < q := by
-    have h := Nat.mul_le_mul_right t (show 1 ≤ d by omega)
-    simp only [one_mul] at h
-    dsimp [q, t] at h ⊢
+  obtain ⟨q, hq, prime⟩ := Nat.exists_infinite_primes (x + d + 1)
+  let : Fact q.Prime := ⟨prime⟩
+  have E : x + d < q := by omega
+  have hdq : (d : ZMod q) ≠ 0 := by
+    intro zero
+    have := Nat.le_of_dvd hd ((ZMod.natCast_eq_zero_iff d q).mp zero)
     omega
-  have I : (d : ZMod q) * -(t : ZMod q) = 1 := by
-    have hz : (d : ZMod q) * (t : ZMod q) + 1 = 0 := by
-      calc
-        _ = ((q : ℕ) : ZMod q) := by
-          change _ = ((d * t + 1 : ℕ) : ZMod q)
-          push_cast
-          rfl
-        _ = 0 := ZMod.natCast_self q
-    linear_combination -hz
-  have D (r : ZMod q) :
-      (d : ZMod q) * ((-(t : ℤ) * (r.val : ℤ) : ℤ) : ZMod q) = r := by
-    push_cast
-    rw [← mul_assoc, I, one_mul, ZMod.natCast_zmod_val]
+  have scale (r : ZMod q) : (d : ZMod q) * (r / d) = r := by
+    rw [mul_comm, div_mul_cancel₀ _ hdq]
   have o : Function.Surjective (k q F G) := by
     rintro ⟨r, s⟩
-    obtain ⟨u, v, hu, hv⟩ := m (-(t : ℤ) * r.val) (-(t : ℤ) * s.val)
+    obtain ⟨u, v, hu, hv⟩ := m (r / d).val (s / d).val
     refine ⟨((u : ZMod q), (v : ZMod q)), ?_⟩
     rw [← Int.cast_natCast u, ← Int.cast_natCast v, c, hu, hv]
-    simpa only [Int.cast_mul, Int.cast_natCast] using congrArg₂ Prod.mk (D r) (D s)
+    simp only [Int.cast_mul, Int.cast_natCast, ZMod.natCast_zmod_val, scale]
   have w := Finite.injective_iff_surjective.mpr o
   have heq : (((x : ℤ) : ZMod q), ((y : ℤ) : ZMod q)) =
       ((Int.cast (-(d : ℤ)) : ZMod q), ((0 : ℤ) : ZMod q)) := by

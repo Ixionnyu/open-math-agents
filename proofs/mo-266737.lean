@@ -8,54 +8,34 @@ theorem OMA.solution : type_of% @OMA.S_mo_266737.main := by
   · dsimp only [rationalIndicator]
     split_ifs <;> norm_num
   · rintro ⟨a, ha1, hasucc, halim⟩
-    have husc_rat : ∀ (g : Set.Icc (0 : ℝ) 1 → ℝ) (c : ℝ), UpperSemicontinuous g →
-        (∀ x, (∃ q : ℚ, (q : ℝ) = x.val) → c ≤ g x) → ∀ x, c ≤ g x := by
-      intro g c hg hrat x
-      by_contra hlt
-      push Not at hlt
+    -- An upper semicontinuous function bounded below on an interval-dense set
+    -- has the same lower bound everywhere, including both endpoints.
+    have bound_of_between (P : ℝ → Prop)
+        (between : ∀ a b, a < b → ∃ y, P y ∧ a < y ∧ y < b)
+        (g : Set.Icc (0 : ℝ) 1 → ℝ) (c : ℝ) (hg : UpperSemicontinuous g)
+        (hP : ∀ x, P x.val → c ≤ g x) (x : Set.Icc (0 : ℝ) 1) : c ≤ g x := by
+      by_contra! hlt
       obtain ⟨δ, hδ, hball⟩ := Metric.isOpen_iff.mp (hg.isOpen_preimage c) x hlt
-      by_cases hx1 : x.val < 1
-      · have hhi : x.val < min 1 (x.val + δ) := lt_min hx1 (by linarith)
-        obtain ⟨q, hq1, hq2⟩ := exists_rat_btwn hhi
-        let y : Set.Icc (0 : ℝ) 1 :=
-          ⟨(q : ℝ), by linarith [x.2.1], by linarith [min_le_left 1 (x.val + δ)]⟩
-        have hdist : dist y x < δ := by
-          rw [Subtype.dist_eq, Real.dist_eq, abs_lt]
-          constructor <;> linarith [min_le_right 1 (x.val + δ)]
-        have hgy : g y < c := hball hdist
-        have hge : c ≤ g y := hrat y ⟨q, rfl⟩
-        linarith
-      · have hx_eq : x.val = 1 := le_antisymm x.2.2 (not_lt.mp hx1)
-        have hge : c ≤ g x := hrat x ⟨1, by simp [hx_eq]⟩
-        linarith
-    have husc_irrat : ∀ (g : Set.Icc (0 : ℝ) 1 → ℝ) (c : ℝ), UpperSemicontinuous g →
-        (∀ x, (¬ ∃ q : ℚ, (q : ℝ) = x.val) → c ≤ g x) → ∀ x, c ≤ g x := by
-      intro g c hg hirr x
-      by_contra hlt
-      push Not at hlt
-      obtain ⟨δ, hδ, hball⟩ := Metric.isOpen_iff.mp (hg.isOpen_preimage c) x hlt
-      by_cases hx1 : x.val < 1
-      · have hhi : x.val < min 1 (x.val + δ) := lt_min hx1 (by linarith)
-        obtain ⟨r, hr, hr1, hr2⟩ := exists_irrational_btwn hhi
-        let y : Set.Icc (0 : ℝ) 1 :=
-          ⟨r, by linarith [x.2.1], by linarith [min_le_left 1 (x.val + δ)]⟩
-        have hdist : dist y x < δ := by
-          rw [Subtype.dist_eq, Real.dist_eq, abs_lt]
-          constructor <;> linarith [min_le_right 1 (x.val + δ)]
-        have hgy : g y < c := hball hdist
-        have hge : c ≤ g y := hirr y hr
-        linarith
-      · have hx_eq : x.val = 1 := le_antisymm x.2.2 (not_lt.mp hx1)
-        have hlo : max 0 (1 - δ) < 1 := max_lt zero_lt_one (by linarith)
-        obtain ⟨r, hr, hr1, hr2⟩ := exists_irrational_btwn hlo
-        let y : Set.Icc (0 : ℝ) 1 :=
-          ⟨r, by linarith [le_max_left (0 : ℝ) (1 - δ)], hr2.le⟩
-        have hdist : dist y x < δ := by
-          rw [Subtype.dist_eq, Real.dist_eq, hx_eq, abs_lt]
-          constructor <;> linarith [le_max_right (0 : ℝ) (1 - δ)]
-        have hgy : g y < c := hball hdist
-        have hge : c ≤ g y := hirr y hr
-        linarith
+      have hinterval : max 0 (x.val - δ) < min 1 (x.val + δ) :=
+        max_lt (lt_min zero_lt_one (by linarith [x.2.1]))
+          (lt_min (by linarith [x.2.2]) (by linarith))
+      obtain ⟨r, hr, hlo, hhi⟩ := between _ _ hinterval
+      have hl := (le_max_right 0 (x.val - δ)).trans_lt hlo
+      have hu := hhi.trans_le (min_le_right 1 (x.val + δ))
+      let y : Set.Icc (0 : ℝ) 1 :=
+        ⟨r, (le_max_left 0 (x.val - δ)).trans hlo.le,
+          hhi.le.trans (min_le_left 1 (x.val + δ))⟩
+      have hdist : dist y x < δ := by
+        rw [Subtype.dist_eq, Real.dist_eq, abs_lt]
+        dsimp only [y]
+        exact ⟨by linarith, by linarith⟩
+      exact (not_lt_of_ge (hP y hr)) (hball hdist)
+    have rat_between (a b : ℝ) (hab : a < b) :
+        ∃ y, (∃ q : ℚ, (q : ℝ) = y) ∧ a < y ∧ y < b := by
+      obtain ⟨q, hq1, hq2⟩ := exists_rat_btwn hab
+      exact ⟨q, ⟨q, rfl⟩, hq1, hq2⟩
+    have husc_rat := bound_of_between _ rat_between
+    have husc_irrat := bound_of_between Irrational (fun _ _ => exists_irrational_btwn)
     have hreg_const : ∀ (v w : Set.Icc (0 : ℝ) 1 → ℝ) (c : ℝ), IsReg v w →
         (∀ x, v x ≤ c) → (∀ g, UpperSemicontinuous g → v ≤ g → ∀ x, c ≤ g x) →
         w = fun _ => c := by

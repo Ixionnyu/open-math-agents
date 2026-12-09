@@ -1,5 +1,8 @@
 import OMAStatements.S_mo_490433
 
+/- Uses the finite-set image and surjectivity lemmas to recover the colors.
+   Refines https://github.com/lefttosolve2/open-math-agents/blob/59deab57f005290c86fd1b8b1253f298833877a3/proofs/mo-490433.lean -/
+
 open Finset OMA.S_mo_490433
 open scoped BigOperators
 
@@ -19,6 +22,11 @@ private def join {m n q : ℕ} (p : PaletteData m n q) : Coloring m n q :=
     rw [← he]
     exact hl⟩
 
+private lemma palette_image {m q : ℕ} {S : Finset (Fin q)} (f : OntoPalette m S) :
+    univ.image (fun i => (f.val i).val) = S := by
+  change univ.image (Subtype.val ∘ f.val) = S
+  rw [← image_image, image_univ_of_surjective f.property, univ_eq_attach, attach_image_val]
+
 private theorem join_injective (m n q : ℕ) : Function.Injective (@join m n q) := by
   intro p p' he
   obtain ⟨S, f, g⟩ := p
@@ -28,18 +36,7 @@ private theorem join_injective (m n q : ℕ) : Function.Injective (@join m n q) 
   have hr (j : Fin n) : (g j).val = (G j).val :=
     congrArg (fun c : Coloring m n q => c.val.2 j) he
   have hST : S = T := by
-    ext c
-    constructor
-    · intro hc
-      obtain ⟨i, hi⟩ := f.property ⟨c, hc⟩
-      have hv : (f.val i).val = c := congrArg Subtype.val hi
-      rw [← hv, hl]
-      exact (F.val i).property
-    · intro hc
-      obtain ⟨i, hi⟩ := F.property ⟨c, hc⟩
-      have hv : (F.val i).val = c := congrArg Subtype.val hi
-      rw [← hv, ← hl]
-      exact (f.val i).property
+    rw [← palette_image f, ← palette_image F, funext hl]
   subst T
   have hf : f = F := Subtype.ext (funext fun i => Subtype.ext (hl i))
   have hg : g = G := funext fun j => Subtype.ext (hr j)
@@ -63,20 +60,10 @@ private theorem join_surjective (m n q : ℕ) : Function.Surjective (@join m n q
 private theorem onto_card (m q : ℕ) (S : Finset (Fin q)) :
     Fintype.card (OntoPalette m S) = surjectionCount m S.card := by
   classical
-  let e : S ≃ Fin S.card :=
-    (Fintype.equivFin S).trans (Equiv.cast (congrArg Fin (Fintype.card_coe S)))
+  let e : S ≃ Fin S.card := Fintype.equivOfCardEq (by simp)
   let e' := Equiv.arrowCongr (Equiv.refl (Fin m)) e
-  have h (f : Fin m → S) : Function.Surjective f ↔ Function.Surjective (e' f) := by
-    change Function.Surjective f ↔ Function.Surjective (fun i => e (f i))
-    constructor
-    · intro hf c
-      obtain ⟨i, hi⟩ := hf (e.symm c)
-      refine ⟨i, ?_⟩
-      change e (f i) = c
-      rw [hi, e.apply_symm_apply]
-    · intro hf c
-      obtain ⟨i, hi⟩ := hf (e c)
-      exact ⟨i, e.injective hi⟩
+  have h (f : Fin m → S) : Function.Surjective f ↔ Function.Surjective (e' f) :=
+    (Function.Surjective.of_comp_iff' e.bijective f).symm
   exact Fintype.card_congr (e'.subtypeEquiv h)
 
 theorem OMA.solution : type_of% @OMA.S_mo_490433.main := by

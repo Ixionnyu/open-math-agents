@@ -1,5 +1,8 @@
 import OMAStatements.S_mo_140065
 
+/- Transfers the standard transitive action through a quotient equivalence.
+   Refines https://github.com/lefttosolve2/open-math-agents/blob/e2d75b3bf7c5b49f764e6f5e9c4a11cf78a1215a/proofs/mo-140065.lean -/
+
 namespace ZetaAux
 open OMA.S_mo_140065
 
@@ -35,18 +38,6 @@ lemma commute_all (H : Subgroup G) (K : Type) [Group K] [MulAction K (RightCoset
     intro k c
     rw [rightMul_mul, rightMul_mul, hy, hx]
 
-def coset_action (H : Subgroup G) [hN : H.Normal] : MulAction G (RightCosets H) where
-  smul g := Quotient.map' (fun x => g * x) (fun a b hab => by
-    rw [QuotientGroup.rightRel_apply] at hab ⊢
-    have := hN.conj_mem _ hab g
-    simpa [mul_inv_rev, mul_assoc] using this)
-  one_smul c := by
-    induction c using Quotient.inductionOn' with
-    | h x => exact congrArg Quotient.mk'' (one_mul x)
-  mul_smul g h c := by
-    induction c using Quotient.inductionOn' with
-    | h x => exact congrArg Quotient.mk'' (mul_assoc g h x)
-
 theorem solution_aux : ∀ H : Subgroup G, AnswerIsYes H ↔ H.Normal := by
   intro H
   constructor
@@ -66,14 +57,12 @@ theorem solution_aux : ∀ H : Subgroup G, AnswerIsYes H ↔ H.Normal := by
     rw [QuotientGroup.rightRel_apply] at this
     simpa [mul_assoc] using this
   · intro hN
-    let inst : MulAction G (RightCosets H) := coset_action H
-    refine ⟨G, inferInstance, inst, ⟨fun a b => ?_⟩, ?_⟩
-    · induction a using Quotient.inductionOn' with
-      | h x =>
-        induction b using Quotient.inductionOn' with
-        | h y =>
-          refine ⟨y * x⁻¹, ?_⟩
-          exact congrArg Quotient.mk'' (by group)
+    let e : RightCosets H ≃ G ⧸ H := Quotient.congrRight fun x y => by
+      rw [QuotientGroup.rightRel_apply, QuotientGroup.leftRel_apply, hN.mem_comm_iff]
+    let action : MulAction G (RightCosets H) := e.mulAction G
+    refine ⟨G, inferInstance, action, ⟨fun a b => ?_⟩, ?_⟩
+    · obtain ⟨k, hk⟩ := MulAction.exists_smul_eq G (e a) (e b)
+      exact ⟨k, by simpa [Equiv.smul_def] using congrArg e.symm hk⟩
     · intro g _ k c
       induction c using Quotient.inductionOn' with
       | h x => exact congrArg Quotient.mk'' (mul_assoc k x g).symm

@@ -1,11 +1,12 @@
 import OMAStatements.S_mo_147183
 import Mathlib
+
+/- Uses a direct quantitative bound on the Fourier kernel near zero.
+   Refines https://github.com/lefttosolve2/open-math-agents/blob/59deab57f005290c86fd1b8b1253f298833877a3/proofs/mo-147183.lean -/
 open OMA.S_mo_147183 MeasureTheory Set Filter Topology
 theorem OMA.solution : type_of% @OMA.S_mo_147183.main := by
   intro R ε hR he
-  have hc : ContinuousAt (fun x : ℝ => Complex.exp (Complex.I * (x : ℂ))) 0 := by fun_prop
-  obtain ⟨d, hd, hδ⟩ := Metric.continuousAt_iff.mp hc (ε/2) (by positivity)
-  let a := d / (2*R)
+  let a := ε / (2*R)
   have ha : 0 < a := by dsimp [a]; positivity
   let s := Icc (-a) a
   let c := (2*a)⁻¹
@@ -31,23 +32,17 @@ theorem OMA.solution : type_of% @OMA.S_mo_147183.main := by
       _ ≤ ∫ w : ℝ, g w * (ε/2) := by
         apply integral_mono (hi.sub hgC).norm (hg.mul_const _)
         intro w
+        change ‖(g w : ℂ) * Complex.exp (Complex.I * (w : ℂ) * t) - (g w : ℂ)‖ ≤ g w * (ε/2)
+        rw [← mul_sub_one, norm_mul, Complex.norm_real, Real.norm_of_nonneg (hnon w)]
         by_cases hw : w ∈ s
-        · have hab : |w| ≤ a := abs_le.mpr hw
-          have hlt : |w*t| < d := calc
-            _ = |w| * |t| := abs_mul _ _
-            _ ≤ a*R := mul_le_mul hab ht (abs_nonneg _) ha.le
-            _ < d := by dsimp [a]; field_simp; linarith
-          have hh := hδ (show dist (w*t) 0 < d by simpa [Real.dist_eq] using hlt)
-          have hn : ‖Complex.exp (Complex.I * (w : ℂ) * t) - 1‖ ≤ ε/2 := by
-            simpa [dist_eq_norm, Complex.ofReal_mul, mul_assoc] using hh.le
-          change ‖(g w : ℂ) * Complex.exp (Complex.I * (w : ℂ) * t) - (g w : ℂ)‖ ≤ g w * (ε/2)
+        · apply mul_le_mul_of_nonneg_left _ (hnon w)
           calc
-            _ = ‖(g w : ℂ) * (Complex.exp (Complex.I * (w : ℂ) * t) - 1)‖ := by
-              congr 1 <;> ring
-            _ = g w * ‖Complex.exp (Complex.I * (w : ℂ) * t) - 1‖ := by rw [norm_mul]; simp [abs_of_nonneg (hnon w)]
-            _ ≤ _ := mul_le_mul_of_nonneg_left hn (hnon w)
-        · have gw : g w = 0 := by simp [g, hw]
-          change ‖(g w : ℂ) * Complex.exp (Complex.I * (w : ℂ) * t) - (g w : ℂ)‖ ≤ g w * (ε/2)
-          rw [gw]
-          simp
+            _ ≤ |w*t| := by
+              simpa [Real.norm_eq_abs, Complex.ofReal_mul, mul_assoc] using
+                (Real.norm_exp_I_mul_ofReal_sub_one_le (x := w*t))
+            _ ≤ a*R := by
+              rw [abs_mul]
+              exact mul_le_mul (abs_le.mpr hw) ht (abs_nonneg _) ha.le
+            _ = ε/2 := by dsimp [a]; field_simp
+        · simp [g, hw]
       _ < ε := by rw [integral_mul_const, hmass]; nlinarith

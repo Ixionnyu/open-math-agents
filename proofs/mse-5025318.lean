@@ -1,9 +1,9 @@
 import OMAStatements.S_mse_5025318
 
 /-!
-Retains @romechenko’s counterexample proof #16491. Standard localization clears
+Retains the counterexample proof from pull request #16491. Standard localization clears
 both polynomial denominators simultaneously. A prime modulus makes division
-by their common denominator immediate. Statement: @pyaf, #12730.
+by their common denominator immediate. Statement: pull request #12730.
 Previous proof: https://github.com/lefttosolve2/open-math-agents/blob/c86fc49b3a8b803a02452ce88d9f8da1d99ccbc6/proofs/mse-5025318.lean
 -/
 

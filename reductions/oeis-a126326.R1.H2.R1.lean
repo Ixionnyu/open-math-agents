@@ -2,7 +2,7 @@ import OMAReductions.R_oeis_a126326_R1
 
 /- For the recurrence from https://github.com/lefttosolve2/open-math-agents/pull/125829,
    powers with exponents two through ten of late terms lie strictly between consecutive candidates.
-   The exact finite base cases are checked by the kernel. -/
+   A complementary valuation argument eliminates all powers for the first term of each pair. The exact finite base cases are checked by the kernel. -/
 
 namespace OMA.A126326
 
@@ -332,9 +332,360 @@ end OMA.A126326
 
 namespace OMA.A126326
 
+/-- Normalizing by the two-adic valuation commutes with taking a power. -/
+theorem normalized_power (r : ℝ) (u j : ℕ) :
+    ((u ^ j : ℕ) : ℝ) / r ^ (3 * padicValNat 2 (u ^ j)) =
+      ((u : ℝ) / r ^ (3 * padicValNat 2 u)) ^ j := by
+  let primeTwo : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  rw [Nat.cast_pow, @padicValNat.pow 2 primeTwo, div_pow, ← pow_mul]
+  congr 2
+  ring
+
+/-- A late candidate's normalized value lies on one side of a fixed gap. -/
+theorem normalized_base_band {r z : ℝ} {i v : ℕ}
+    (hrlo : 3086130 / 1000000 ≤ r) (hrhi : r ≤ 3086131 / 1000000)
+    (hlo : 15650 * r ^ i < z) (hhi : z < 19850 * r ^ i) :
+    z / r ^ (3 * v) ≤ 4 / 5 ∨ 9 / 5 ≤ z / r ^ (3 * v) := by
+  have hr1 : 1 ≤ r := by linarith
+  have hr : 0 < r := by linarith
+  by_cases hv : 3 * v ≤ i + 8
+  · right
+    apply (le_div_iff₀ (pow_pos hr _)).2
+    have h : (9 / 5 : ℝ) * r ^ 8 ≤ 15650 :=
+      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hrhi _) (by norm_num)).trans (by norm_num)
+    calc
+      _ ≤ (9 / 5 : ℝ) * r ^ (i + 8) :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hv) (by norm_num)
+      _ ≤ 15650 * r ^ i := by
+        rw [pow_add, mul_left_comm]
+        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
+      _ ≤ z := hlo.le
+  · left
+    apply (div_le_iff₀ (pow_pos hr _)).2
+    have h : (19850 : ℝ) ≤ (4 / 5 : ℝ) * r ^ 9 :=
+      (by norm_num : (19850 : ℝ) ≤ (4 / 5 : ℝ) * (3086130 / 1000000 : ℝ) ^ 9).trans
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hrlo _) (by norm_num))
+    calc
+      z ≤ 19850 * r ^ i := hhi.le
+      _ ≤ (4 / 5 : ℝ) * r ^ (i + 9) := by
+        rw [pow_add, mul_left_comm]
+        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
+      _ ≤ _ := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 (by omega)) (by norm_num)
+
+/-- A candidate with the usual valuation range has bounded normalized value. -/
+theorem normalized_output_band {r z : ℝ} {i v : ℕ}
+    (hrlo : 3086130 / 1000000 ≤ r) (hrhi : r ≤ 3086131 / 1000000)
+    (hlo : 15650 * r ^ i < z) (hhi : z < 19850 * r ^ i)
+    (hvlo : i + 4 ≤ 3 * v) (hvhi : 3 * v ≤ i + 9) :
+    3 / 5 < z / r ^ (3 * v) ∧ z / r ^ (3 * v) < 230 := by
+  have hr1 : 1 ≤ r := by linarith
+  have hr : 0 < r := by linarith
+  constructor
+  · apply (lt_div_iff₀ (pow_pos hr _)).2
+    have h : (3 / 5 : ℝ) * r ^ 9 ≤ 15650 :=
+      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hrhi _) (by norm_num)).trans (by norm_num)
+    calc
+      _ ≤ (3 / 5 : ℝ) * r ^ (i + 9) :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hvhi) (by norm_num)
+      _ ≤ 15650 * r ^ i := by
+        rw [pow_add, mul_left_comm]
+        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
+      _ < z := hlo
+  · apply (div_lt_iff₀ (pow_pos hr _)).2
+    have h : (19850 : ℝ) ≤ 230 * r ^ 4 :=
+      (by norm_num : (19850 : ℝ) ≤ 230 * (3086130 / 1000000 : ℝ) ^ 4).trans
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hrlo _) (by norm_num))
+    calc
+      z < 19850 * r ^ i := hhi
+      _ ≤ 230 * r ^ (i + 4) := by
+        rw [pow_add, mul_left_comm]
+        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
+      _ ≤ _ := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hvlo) (by norm_num)
+
+theorem normalized_excludes_high_power {r : ℝ} {u x j : ℕ} (hr : 0 < r)
+    (hj : 11 ≤ j)
+    (hu : (u : ℝ) / r ^ (3 * padicValNat 2 u) ≤ 4 / 5 ∨
+      9 / 5 ≤ (u : ℝ) / r ^ (3 * padicValNat 2 u))
+    (hx : 3 / 5 < (x : ℝ) / r ^ (3 * padicValNat 2 x) ∧
+      (x : ℝ) / r ^ (3 * padicValNat 2 x) < 230) : u ^ j ≠ x := by
+  intro he
+  rw [← he, normalized_power] at hx
+  rcases hu with hs | hl
+  · have H : ((u : ℝ) / r ^ (3 * padicValNat 2 u)) ^ j ≤ (4 / 5 : ℝ) ^ j :=
+      pow_le_pow_left₀ (by positivity) hs _
+    have bounds : (4 / 5 : ℝ) ^ j ≤ (4 / 5 : ℝ) ^ 11 := by
+      rw [show j = 11 + (j - 11) by omega, pow_add]
+      exact mul_le_of_le_one_right (by positivity) (pow_le_one₀ (by norm_num) (by norm_num))
+    have h := hx.1.trans_le (H.trans bounds)
+    norm_num at h
+  · have H := (pow_le_pow_right₀ (by norm_num : (1 : ℝ) ≤ 9 / 5) hj).trans
+      (pow_le_pow_left₀ (by norm_num) hl j)
+    have h := H.trans_lt hx.2
+    norm_num at h
+
+/-- Every three steps of the recurrence contribute one factor of two. -/
+theorem recurrence_valuation_lower (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : (4 : ℤ) ∣ (y 0 : ℤ)) (hy1 : (4 : ℤ) ∣ (y 1 : ℤ))
+    (hy2 : (4 : ℤ) ∣ (y 2 : ℤ)) (npos : ∀ n, y n ≠ 0) (n : ℕ) :
+    n / 3 + 2 ≤ padicValNat 2 (y n) := by
+  have hd : (2 : ℤ) ^ (n / 3 + 2) ∣ (y n : ℤ) := by
+    induction n using Nat.strong_induction_on with
+    | h n ih =>
+      by_cases small : n < 3
+      · interval_cases n
+        · exact hy0
+        · exact hy1
+        · exact hy2
+      · obtain ⟨k, rfl⟩ : ∃ k, n = k + 3 := ⟨n - 3, by omega⟩
+        have common (i : ℕ) (hlo : k ≤ i) (hhi : i < k + 3) :
+            (2 : ℤ) ^ (k / 3 + 2) ∣ (y i : ℤ) :=
+          (pow_dvd_pow _ (by omega : k / 3 + 2 ≤ i / 3 + 2)).trans (ih i hhi)
+        have h0 := common k le_rfl (by omega)
+        have h1 := common (k + 1) (by omega) (by omega)
+        have h2 := common (k + 2) (by omega) (by omega)
+        have hsum : (2 : ℤ) ^ (k / 3 + 2) ∣ (y (k + 2) : ℤ) + 2 * y (k + 1) - y k :=
+          dvd_sub (dvd_add h2 (dvd_mul_of_dvd_right h1 2)) h0
+        rw [hy, show (k + 3) / 3 + 2 = (k / 3 + 2) + 1 by omega, pow_succ,
+          show (2 : ℤ) * y (k + 2) + 4 * y (k + 1) - 2 * y k =
+              ((y (k + 2) : ℤ) + 2 * y (k + 1) - y k) * 2 by ring]
+        exact mul_dvd_mul_right hsum 2
+  have hnat : (2 : ℕ) ^ (n / 3 + 2) ∣ y n := by exact_mod_cast hd
+  exact (padicValNat_dvd_iff_le_of_ne_one (by decide : (2 : ℕ) ≠ 1) (npos n)).1 hnat
+
+end OMA.A126326
+
+namespace OMA.A126326
+
+private theorem padicValInt_two_eq {z : ℤ} {j : ℕ}
+    (hd : (2 : ℤ) ^ j ∣ z) (hn : ¬(2 : ℤ) ^ (j + 1) ∣ z) : padicValInt 2 z = j := by
+  have hz : z ≠ 0 := fun h => hn (h ▸ dvd_zero _)
+  have hlo : j ≤ padicValInt 2 z := by
+    have h := (padicValInt_dvd_iff_of_ne_one (by decide : (2 : ℕ) ≠ 1) j z).mp (by simpa using hd)
+    exact h.resolve_left hz
+  have hhi : ¬j + 1 ≤ padicValInt 2 z := by
+    intro h
+    apply hn
+    simpa using (padicValInt_dvd_iff_of_ne_one (by decide : (2 : ℕ) ≠ 1) (j + 1) z).mpr (Or.inr h)
+  omega
+
+private theorem padicValInt_two_of_low_residue {z : ℤ} (h : z % 16 = 4 ∨ z % 16 = 12) :
+    padicValInt 2 z = 2 := by
+  apply padicValInt_two_eq
+  · change (4 : ℤ) ∣ z
+    rw [Int.dvd_iff_emod_eq_zero]
+    omega
+  · change ¬(8 : ℤ) ∣ z
+    rw [Int.dvd_iff_emod_eq_zero]
+    omega
+
+private theorem padicValInt_two_of_high_residue {z : ℤ} (h : z % 16 = 8) :
+    padicValInt 2 z = 3 := by
+  apply padicValInt_two_eq
+  · change (8 : ℤ) ∣ z
+    rw [Int.dvd_iff_emod_eq_zero]
+    omega
+  · change ¬(16 : ℤ) ∣ z
+    rw [Int.dvd_iff_emod_eq_zero]
+    omega
+
+private theorem padicValInt_two_scaled {z : ℤ} (hz : z ≠ 0) (k : ℕ) :
+    padicValInt 2 ((2 : ℤ) ^ k * z) = k + padicValInt 2 z := by
+  let primeTwo : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  rw [@padicValInt.mul 2 primeTwo _ _ (pow_ne_zero _ (by decide)) hz]
+  have h : padicValInt 2 ((2 : ℤ) ^ k) = k := by
+    have h2 : ((2 : ℕ) : ℤ) = 2 := rfl
+    simpa only [Int.natCast_pow, h2, padicValInt.of_nat] using
+      (show padicValInt 2 ((2 ^ k : ℕ) : ℤ) = k by
+        rw [padicValInt.of_nat, @padicValNat.prime_pow 2 primeTwo])
+  rw [h]
+
+/-- The valuations are read from a four-step cycle modulo sixteen after scaling by `2 ^ k`. -/
+theorem first_pair_value_valuations_int (x : ℕ → ℤ)
+    (hx : ∀ i, x (i + 3) = 2 * x (i + 2) + 4 * x (i + 1) - 2 * x i)
+    (hx0 : x 0 = 15620) (hx1 : x 1 = 48364) (hx2 : x 2 = 149028) (k : ℕ) :
+    padicValInt 2 (x (3 * k)) = k + (if k % 2 = 0 then 2 else 3) ∧
+    padicValInt 2 (x (3 * k + 1)) = k + 2 ∧ padicValInt 2 (x (3 * k + 2)) = k + 2 := by
+  let normalizedStep {R : Type} [Ring R] (z : R × R × R) : R × R × R :=
+    (-z.1 + 2 * z.2.1 + z.2.2,
+      -2 * z.1 + 3 * z.2.1 + 4 * z.2.2,
+      -8 * z.1 + 14 * z.2.1 + 11 * z.2.2)
+
+  let integerTriple (k : ℕ) : ℤ × ℤ × ℤ :=
+    normalizedStep^[k] (15620, 48364, 149028)
+
+  let residueTriple (k : ℕ) : ZMod 16 × ZMod 16 × ZMod 16 :=
+    normalizedStep^[k] (4, 12, 4)
+
+  let reduceTriple (z : ℤ × ℤ × ℤ) : ZMod 16 × ZMod 16 × ZMod 16 :=
+    (z.1, z.2.1, z.2.2)
+
+  have reduce_step (z : ℤ × ℤ × ℤ) :
+      reduceTriple (normalizedStep z) = normalizedStep (reduceTriple z) := by
+    simp [reduceTriple, normalizedStep]
+
+  have reduce_integerTriple (k : ℕ) : reduceTriple (integerTriple k) = residueTriple k := by
+    induction k with
+    | zero => decide +kernel
+    | succ k ih =>
+      have hz : integerTriple (k + 1) = normalizedStep (integerTriple k) :=
+        Function.iterate_succ_apply' _ _ _
+      have hr : residueTriple (k + 1) = normalizedStep (residueTriple k) :=
+        Function.iterate_succ_apply' _ _ _
+      rw [hz, hr, reduce_step, ih]
+
+  have residueTriple_periodic : Function.Periodic residueTriple 4 := by
+    intro k
+    have hcycle : normalizedStep^[4] (4, 12, 4) = ((4, 12, 4) : ZMod 16 × ZMod 16 × ZMod 16) := by
+      decide +kernel
+    unfold residueTriple
+    rw [Function.iterate_add_apply, hcycle]
+
+  have residueTriple_table (j : Fin 4) :
+      let t := residueTriple j
+      (t.1.val : ℤ) = (if j.val % 2 = 0 then 4 else 8) ∧
+      ((t.2.1.val : ℤ) = 4 ∨ (t.2.1.val : ℤ) = 12) ∧ (t.2.2.val : ℤ) = 4 := by
+    fin_cases j <;> decide +kernel
+
+  have integerTriple_residues (k : ℕ) :
+      let z := integerTriple k
+      z.1 % 16 = (if k % 2 = 0 then 4 else 8) ∧
+        (z.2.1 % 16 = 4 ∨ z.2.1 % 16 = 12) ∧ z.2.2 % 16 = 4 := by
+    have h := residueTriple_table ⟨k % 4, Nat.mod_lt _ (by decide)⟩
+    have heq : residueTriple (k % 4) = reduceTriple (integerTriple k) :=
+      (residueTriple_periodic.map_mod_nat k).trans (reduce_integerTriple k).symm
+    dsimp only at h
+    rw [heq] at h
+    have hmod : k % 4 % 2 = k % 2 := by omega
+    have h16 : ((16 : ℕ) : ℤ) = 16 := rfl
+    simpa only [reduceTriple, ZMod.val_intCast, h16, hmod] using h
+
+  have scaled_integerTriple (x : ℕ → ℤ)
+      (hx : ∀ i, x (i + 3) = 2 * x (i + 2) + 4 * x (i + 1) - 2 * x i)
+      (hx0 : x 0 = 15620) (hx1 : x 1 = 48364) (hx2 : x 2 = 149028) (k : ℕ) :
+      let z := integerTriple k
+      x (3 * k) = 2 ^ k * z.1 ∧ x (3 * k + 1) = 2 ^ k * z.2.1 ∧
+        x (3 * k + 2) = 2 ^ k * z.2.2 := by
+    induction k with
+    | zero => simpa [integerTriple] using (show x 0 = 15620 ∧ x 1 = 48364 ∧ x 2 = 149028 from
+        ⟨hx0, hx1, hx2⟩)
+    | succ k ih =>
+      obtain ⟨h0, h1, h2⟩ := ih
+      have hz : integerTriple (k + 1) = normalizedStep (integerTriple k) :=
+        Function.iterate_succ_apply' _ _ _
+      have h3 := hx (3 * k)
+      have h4 : x (3 * k + 4) = 2 * x (3 * k + 3) + 4 * x (3 * k + 2) - 2 * x (3 * k + 1) :=
+        hx (3 * k + 1)
+      have h5 : x (3 * k + 5) = 2 * x (3 * k + 4) + 4 * x (3 * k + 3) - 2 * x (3 * k + 2) :=
+        hx (3 * k + 2)
+      dsimp only
+      rw [hz, show 3 * (k + 1) = 3 * k + 3 by omega, pow_succ]
+      change x (3 * k + 3) = _ ∧ x (3 * k + 4) = _ ∧ x (3 * k + 5) = _
+      rw [h5, h4, h3, h2, h1, h0]
+      simp only [normalizedStep]
+      exact ⟨by ring, by ring, by ring⟩
+
+  obtain ⟨h0, h1, h2⟩ := scaled_integerTriple x hx hx0 hx1 hx2 k
+  obtain ⟨r0, r1, r2⟩ := integerTriple_residues k
+  have hn0 : (integerTriple k).1 ≠ 0 := by split at r0 <;> omega
+  have hn1 : (integerTriple k).2.1 ≠ 0 := by omega
+  have hn2 : (integerTriple k).2.2 ≠ 0 := by omega
+  rw [h0, h1, h2, padicValInt_two_scaled hn0, padicValInt_two_scaled hn1, padicValInt_two_scaled hn2]
+  refine ⟨?_, ?_, ?_⟩
+  · by_cases hk : k % 2 = 0
+    · simp only [if_pos hk] at r0 ⊢
+      rw [padicValInt_two_of_low_residue (Or.inl r0)]
+    · simp only [if_neg hk] at r0 ⊢
+      rw [padicValInt_two_of_high_residue r0]
+  · rw [padicValInt_two_of_low_residue r1]
+  · rw [padicValInt_two_of_low_residue (Or.inl r2)]
+
+/-- The normalized two-adic valuation of the first sequence is periodic modulo six. -/
+theorem first_pair_value_valuation (x : ℕ → ℕ)
+    (hx : ∀ i, (x (i + 3) : ℤ) = 2 * x (i + 2) + 4 * x (i + 1) - 2 * x i)
+    (hx0 : x 0 = 15620) (hx1 : x 1 = 48364) (hx2 : x 2 = 149028) (n : ℕ) :
+    padicValNat 2 (x n) = n / 3 + (if n % 6 = 3 then 3 else 2) := by
+  have h := first_pair_value_valuations_int (fun j => (x j : ℤ)) hx
+    (by exact_mod_cast hx0) (by exact_mod_cast hx1) (by exact_mod_cast hx2) (n / 3)
+  have hg : padicValNat 2 (x (3 * (n / 3))) = n / 3 + (if n / 3 % 2 = 0 then 2 else 3) ∧
+      padicValNat 2 (x (3 * (n / 3) + 1)) = n / 3 + 2 ∧
+      padicValNat 2 (x (3 * (n / 3) + 2)) = n / 3 + 2 := by
+    simpa only [padicValInt.of_nat] using h
+  have hd := Nat.mod_add_div n 3
+  have hr : n % 3 < 3 := Nat.mod_lt _ (by decide)
+  interval_cases h : n % 3
+  · have hn : 3 * (n / 3) = n := by omega
+    rw [hn] at hg
+    by_cases hm : n % 6 = 3
+    · have hparity : n / 3 % 2 ≠ 0 := by omega
+      simpa only [if_pos hm, if_neg hparity] using hg.1
+    · have hparity : n / 3 % 2 = 0 := by omega
+      simpa only [if_neg hm, if_pos hparity] using hg.1
+  · have hn : 3 * (n / 3) + 1 = n := by omega
+    rw [hn] at hg
+    have hnot : n % 6 ≠ 3 := by omega
+    simpa only [if_neg hnot] using hg.2.1
+  · have hn : 3 * (n / 3) + 2 = n := by omega
+    rw [hn] at hg
+    have hnot : n % 6 ≠ 3 := by omega
+    simpa only [if_neg hnot] using hg.2.2
+
+end OMA.A126326
+
+namespace OMA.A126326
+
 set_option maxRecDepth 4096 in
-set_option maxHeartbeats 4000000 in
-theorem exclude_bounded_powers :
+theorem early_normalization :
+    let PairState := (List ℕ × ℕ × ℕ × ℕ)
+    let PairSeed := (([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
+        6594, 3936, 1504) : PairState)
+    let FirstValue := (fun (t : PairState) =>
+      2 * Prod.fst (Prod.snd t) + Prod.fst (Prod.snd (Prod.snd t)) - Prod.snd (Prod.snd (Prod.snd t)))
+    let SecondValue := (fun (t : PairState) =>
+      FirstValue t + Prod.fst (Prod.snd (Prod.snd t)))
+    let PairStep := (fun (t : PairState) =>
+      (Prod.fst t ++ [FirstValue t, SecondValue t], SecondValue t,
+        2 * Prod.fst (Prod.snd t), Prod.fst (Prod.snd (Prod.snd t))))
+    let q := (fun k : ℕ => PairStep^[k] PairSeed)
+    ∀ (r : ℝ), (3086130 : ℝ) / 1000000 ≤ r → r ≤ (3086131 : ℝ) / 1000000 →
+      ∀ u ∈ (q 3).1, u ≠ 1 →
+        (u : ℝ) / r ^ (3 * padicValNat 2 u) ≤ 4 / 5 ∨
+          9 / 5 ≤ (u : ℝ) / r ^ (3 * padicValNat 2 u) := by
+  intro PairState PairSeed FirstValue SecondValue PairStep q
+  -- Clearing the denominator yields comparisons of natural numbers.
+  have endpoint : ∀ u ∈ (q 3).1, let a := 3 * padicValNat 2 u
+      u = 1 ∨ u * (5 * 1000000 ^ a) ≤ 4 * 3086130 ^ a ∨
+        9 * 3086131 ^ a ≤ u * (5 * 1000000 ^ a) := by
+    decide +kernel
+  intro r hlo hhi u hu hne
+  let a := 3 * padicValNat 2 u
+  change (u : ℝ) / r ^ a ≤ 4 / 5 ∨ 9 / 5 ≤ (u : ℝ) / r ^ a
+  have hr : 0 < r := by linarith
+  have rpow := pow_pos hr a
+  have lo : ((3086130 : ℝ) / 1000000) ^ a ≤ r ^ a :=
+    pow_le_pow_left₀ (by norm_num) hlo a
+  have hi : r ^ a ≤ ((3086131 : ℝ) / 1000000) ^ a :=
+    pow_le_pow_left₀ hr.le hhi a
+  rcases endpoint u hu with he | small | large
+  · exact (hne he).elim
+  · left
+    have h : (u : ℝ) ≤ (4 / 5 : ℝ) * ((3086130 : ℝ) / 1000000) ^ a := by
+      rw [div_pow, div_mul_div_comm, le_div_iff₀ (by positivity)]
+      exact_mod_cast small
+    exact (div_le_iff₀ rpow).2 (h.trans (mul_le_mul_of_nonneg_left lo (by norm_num)))
+  · right
+    have h : (9 / 5 : ℝ) * ((3086131 : ℝ) / 1000000) ^ a ≤ (u : ℝ) := by
+      rw [div_pow, div_mul_div_comm, div_le_iff₀ (by positivity)]
+      exact_mod_cast large
+    exact (le_div_iff₀ rpow).2 ((mul_le_mul_of_nonneg_left hi (by norm_num)).trans h)
+
+end OMA.A126326
+
+
+namespace OMA.A126326
+
+set_option maxRecDepth 4096 in
+theorem early_pairs_normalization :
     let PairState := (List ℕ × ℕ × ℕ × ℕ)
     let PairSeed := (([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
         6594, 3936, 1504) : PairState)
@@ -348,8 +699,253 @@ theorem exclude_bounded_powers :
     let q := (fun k : ℕ => PairStep^[k] PairSeed)
     let X := (fun k : ℕ => FirstValue (q k))
     let Y := (fun k : ℕ => SecondValue (q k))
-    ∀ (k : ℕ) (e : Fin 9), (∀ u ∈ (q k).1, u ^ (e.val + 2) ≠ X k) ∧
-      (∀ u ∈ (q k).1 ++ [X k], u ^ (e.val + 2) ≠ Y k) := by
+    ∀ (r : ℝ), (3086130 : ℝ) / 1000000 ≤ r → r ≤ (3086131 : ℝ) / 1000000 →
+      ∀ k : ℕ, k < 3 →
+        ((3 / 5 : ℝ) < (X k : ℝ) / r ^ (3 * padicValNat 2 (X k)) ∧
+          (X k : ℝ) / r ^ (3 * padicValNat 2 (X k)) < 180) ∧
+        ((Y k : ℝ) / r ^ (3 * padicValNat 2 (Y k)) < 230) ∧
+        (3 * padicValNat 2 (Y k) ≤ k + 9 →
+          (3 / 5 : ℝ) < (Y k : ℝ) / r ^ (3 * padicValNat 2 (Y k))) := by
+  intro PairState PairSeed FirstValue SecondValue PairStep q X Y
+  have endpoint : ∀ k : Fin 3,
+      let a := 3 * padicValNat 2 (X k)
+      let b := 3 * padicValNat 2 (Y k)
+      (3 * 3086131 ^ a < X k * (5 * 1000000 ^ a)) ∧
+      (X k * 1000000 ^ a < 180 * 3086130 ^ a) ∧
+      (Y k * 1000000 ^ b < 230 * 3086130 ^ b) ∧
+      (b ≤ k.val + 9 → 3 * 3086131 ^ b < Y k * (5 * 1000000 ^ b)) := by
+    decide +kernel
+  intro r hlo hhi k hk
+  have hr : 0 < r := by linarith
+  have lower (u a : ℕ) (h : 3 * 3086131 ^ a < u * (5 * 1000000 ^ a)) :
+      (3 / 5 : ℝ) < (u : ℝ) / r ^ a := by
+    have hu : (3 / 5 : ℝ) * ((3086131 : ℝ) / 1000000) ^ a < (u : ℝ) := by
+      rw [div_pow, div_mul_div_comm, div_lt_iff₀ (by positivity)]
+      exact_mod_cast h
+    apply (lt_div_iff₀ (pow_pos hr a)).2
+    exact (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hhi a) (by norm_num)).trans_lt hu
+  have upper (u a b : ℕ) (h : u * 1000000 ^ a < b * 3086130 ^ a) :
+      (u : ℝ) / r ^ a < (b : ℝ) := by
+    have hu : (u : ℝ) < (b : ℝ) * ((3086130 : ℝ) / 1000000) ^ a := by
+      rw [div_pow, ← mul_div_assoc, lt_div_iff₀ (by positivity)]
+      exact_mod_cast h
+    apply (div_lt_iff₀ (pow_pos hr a)).2
+    exact hu.trans_le (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hlo a)
+      (Nat.cast_nonneg b))
+  obtain ⟨hlx, hux, huy, hly⟩ := endpoint ⟨k, hk⟩
+  exact ⟨⟨lower _ _ hlx, upper _ _ _ hux⟩, upper _ _ _ huy,
+    fun hv => lower _ _ (hly hv)⟩
+
+end OMA.A126326
+
+namespace OMA.A126326
+
+/-- Modulo nine the second sequence has period six, with special values at positions three and four. -/
+theorem second_residues_mod_nine (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
+    (n : ℕ) : (n % 6 = 3 → (y n : ZMod 9) = 5) ∧ (n % 6 = 4 → (y n : ZMod 9) = 6) := by
+  let advance (p : ZMod 9 × ZMod 9 × ZMod 9) :=
+    (p.2.1, p.2.2, 2 * p.2.2 + 4 * p.2.1 - 2 * p.1)
+  let seed : ZMod 9 × ZMod 9 × ZMod 9 := (8, 1, 4)
+  let t (i : ℕ) := advance^[i] seed
+  have step (i : ℕ) : t (i + 1) = advance (t i) := Function.iterate_succ_apply' _ _ _
+  have t_rec (i : ℕ) : (t (i + 3)).1 = 2 * (t (i + 2)).1 + 4 * (t (i + 1)).1 - 2 * (t i).1 := by
+    rw [step (i + 2), step (i + 1), step i]
+  have t_periodic : Function.Periodic t 6 := by
+    intro i
+    have cycle : advance^[6] seed = seed := by decide +kernel
+    dsimp only [t]
+    rw [Function.iterate_add_apply, cycle]
+  have y_cast_rec (i : ℕ) :
+      (y (i + 3) : ZMod 9) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i := by
+    have h := congrArg (Int.castRingHom (ZMod 9)) (hy i)
+    simpa only [map_add, map_sub, map_mul, Int.coe_castRingHom, Int.cast_natCast, Int.cast_ofNat] using h
+  have eq_t (i : ℕ) : (y i : ZMod 9) = (t i).1 := by
+    induction i using Nat.strong_induction_on with
+    | h i ih =>
+      by_cases small : i < 3
+      · interval_cases i
+        · rw [hy0]; decide +kernel
+        · rw [hy1]; decide +kernel
+        · rw [hy2]; decide +kernel
+      · obtain ⟨a, rfl⟩ : ∃ a, i = a + 3 := ⟨i - 3, by omega⟩
+        rw [y_cast_rec, t_rec, ih (a+2) (by omega), ih (a+1) (by omega), ih a (by omega)]
+  rw [eq_t n, ← t_periodic.map_mod_nat]
+  constructor <;> intro h <;> rw [h] <;> decide +kernel
+
+theorem power_ne_five_mod_nine (a : ZMod 9) {j : ℕ} (h : Even j ∨ 3 ∣ j) : a ^ j ≠ 5 := by
+  have nonsquare : ∀ b : ZMod 9, b ^ 2 ≠ 5 := by decide +kernel
+  have noncube : ∀ b : ZMod 9, b ^ 3 ≠ 5 := by decide +kernel
+  rcases h with ⟨e, he⟩ | ⟨e, rfl⟩
+  · rw [show j = e * 2 by omega, pow_mul]
+    exact nonsquare _
+  · rw [Nat.mul_comm, pow_mul]
+    exact noncube _
+
+theorem power_ne_six_mod_nine (a : ZMod 9) {j : ℕ} (hj : 2 ≤ j) : a ^ j ≠ 6 := by
+  let projection := ZMod.castHom (by decide : 3 ∣ 9) (ZMod 3)
+  have square_zero : ∀ b : ZMod 9, projection b = 0 → b ^ 2 = 0 := by decide +kernel
+  intro he
+  have h := congrArg projection he
+  rw [map_pow, show projection 6 = 0 by decide +kernel] at h
+  letI : Fact (Nat.Prime 3) := ⟨by decide⟩
+  have ha : projection a = 0 := by
+    by_contra hn
+    exact pow_ne_zero j hn h
+  have hzero := square_zero a ha
+  rw [show j = 2 + (j - 2) by omega, pow_add, hzero, zero_mul] at he
+  exact (by decide : (0 : ZMod 9) ≠ 6) he
+
+end OMA.A126326
+
+namespace OMA.A126326
+
+private theorem recurrence_scaled_triples (y : ℕ → ℤ)
+    (hy : ∀ i, y (i + 3) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i) (k : ℕ) :
+    let step (z : ℤ × ℤ × ℤ) :=
+      (-z.1 + 2 * z.2.1 + z.2.2,
+       -2 * z.1 + 3 * z.2.1 + 4 * z.2.2,
+       -8 * z.1 + 14 * z.2.1 + 11 * z.2.2)
+    let z := step^[k] (y 0, y 1, y 2)
+    y (3 * k) = 2 ^ k * z.1 ∧ y (3 * k + 1) = 2 ^ k * z.2.1 ∧
+      y (3 * k + 2) = 2 ^ k * z.2.2 := by
+  intro step
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    obtain ⟨h0, h1, h2⟩ := ih
+    have h3 := hy (3 * k)
+    have h4 : y (3 * k + 4) = 2 * y (3 * k + 3) + 4 * y (3 * k + 2) - 2 * y (3 * k + 1) :=
+      hy (3 * k + 1)
+    have h5 : y (3 * k + 5) = 2 * y (3 * k + 4) + 4 * y (3 * k + 3) - 2 * y (3 * k + 2) :=
+      hy (3 * k + 2)
+    dsimp only
+    rw [Function.iterate_succ_apply', show 3 * (k + 1) = 3 * k + 3 by omega, pow_succ]
+    change y (3 * k + 3) = _ ∧ y (3 * k + 4) = _ ∧ y (3 * k + 5) = _
+    rw [h5, h4, h3, h2, h1, h0]
+    simp only [step]
+    exact ⟨by ring, by ring, by ring⟩
+
+private theorem padicValInt_two_pow_mul {z : ℤ} (hz : z ≠ 0) (k : ℕ) :
+    padicValInt 2 ((2 : ℤ) ^ k * z) = k + padicValInt 2 z := by
+  let primeTwo : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  rw [@padicValInt.mul 2 primeTwo _ _ (pow_ne_zero _ (by decide)) hz]
+  have h : padicValInt 2 ((2 : ℤ) ^ k) = k := by
+    have h2 : ((2 : ℕ) : ℤ) = 2 := rfl
+    simpa only [Int.natCast_pow, h2, padicValInt.of_nat] using
+      (show padicValInt 2 ((2 ^ k : ℕ) : ℤ) = k by
+        rw [padicValInt.of_nat, @padicValNat.prime_pow 2 primeTwo])
+  rw [h]
+
+private theorem high_valuation_iff_residue_zero {z w : ℤ} {k r : ℕ}
+    (h : z = (2 : ℤ) ^ k * w) (hz : z ≠ 0) (hr : r < 3) :
+    3 * k + r + 9 < 3 * padicValInt 2 z ↔ (w : ZMod 16) = 0 := by
+  have hw : w ≠ 0 := by
+    intro hzero
+    apply hz
+    rw [h, hzero, mul_zero]
+  rw [h, padicValInt_two_pow_mul hw, ZMod.intCast_zmod_eq_zero_iff_dvd]
+  have hcast : ((16 : ℕ) : ℤ) = ((2 : ℕ) : ℤ) ^ 4 := by decide
+  rw [hcast, padicValInt_dvd_iff_of_ne_one (by decide : (2 : ℕ) ≠ 1) 4 w, or_iff_right hw]
+  omega
+
+/-- In the second recurrence, a normalized triple entry is divisible by sixteen in exactly
+three positions of the twelve-index cycle. -/
+theorem second_pair_high_valuation_int (y : ℕ → ℤ)
+    (hy : ∀ i, y (i + 3) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (h0 : y 0 = 19556) (h1 : y 1 = 61552) (h2 : y 2 = 188140)
+    (hnz : ∀ i, y i ≠ 0) (n : ℕ) :
+    n + 9 < 3 * padicValInt 2 (y n) ↔ n % 12 = 1 ∨ n % 12 = 9 ∨ n % 12 = 10 := by
+  let step {R : Type} [Ring R] (z : R × R × R) :=
+    (-z.1 + 2 * z.2.1 + z.2.2,
+     -2 * z.1 + 3 * z.2.1 + 4 * z.2.2,
+     -8 * z.1 + 14 * z.2.1 + 11 * z.2.2)
+  let ints (k : ℕ) : ℤ × ℤ × ℤ := step^[k] (y 0, y 1, y 2)
+  let mods (k : ℕ) : ZMod 16 × ZMod 16 × ZMod 16 := step^[k] (4, 0, 12)
+  let reduce (t : ℤ × ℤ × ℤ) : ZMod 16 × ZMod 16 × ZMod 16 := (t.1, t.2.1, t.2.2)
+  have commute (z : ℤ × ℤ × ℤ) : reduce (step z) = step (reduce z) := by simp [step, reduce]
+  have bridge (k : ℕ) : reduce (ints k) = mods k := by
+    induction k with
+    | zero =>
+      simp only [ints, mods, Function.iterate_zero, id_eq, h0, h1, h2]
+      decide +kernel
+    | succ k ih =>
+      have hleft : ints (k + 1) = step (ints k) := Function.iterate_succ_apply' _ _ _
+      have hright : mods (k + 1) = step (mods k) := Function.iterate_succ_apply' _ _ _
+      rw [hleft, hright, commute, ih]
+  have periodic : Function.Periodic mods 4 := by
+    intro k
+    have hcycle : step^[4] (4, 0, 12) = ((4, 0, 12) : ZMod 16 × ZMod 16 × ZMod 16) := by
+      decide +kernel
+    unfold mods
+    rw [Function.iterate_add_apply, hcycle]
+  have table (j : Fin 4) :
+      ((mods j).1 = 0 ↔ j.val = 3) ∧
+      ((mods j).2.1 = 0 ↔ j.val = 0 ∨ j.val = 3) ∧ (mods j).2.2 ≠ 0 := by
+    fin_cases j <;> decide +kernel
+  let k := n / 3
+  have hres := table ⟨k % 4, Nat.mod_lt _ (by decide)⟩
+  have heq : mods (k % 4) = reduce (ints k) :=
+    (periodic.map_mod_nat k).trans (bridge k).symm
+  dsimp only at hres
+  rw [heq] at hres
+  change (((ints k).1 : ZMod 16) = 0 ↔ k % 4 = 3) ∧
+    (((ints k).2.1 : ZMod 16) = 0 ↔ k % 4 = 0 ∨ k % 4 = 3) ∧
+    ((ints k).2.2 : ZMod 16) ≠ 0 at hres
+  have hscaled := recurrence_scaled_triples y hy k
+  change y (3 * k) = 2 ^ k * (ints k).1 ∧ y (3 * k + 1) = 2 ^ k * (ints k).2.1 ∧
+    y (3 * k + 2) = 2 ^ k * (ints k).2.2 at hscaled
+  have hn : n % 3 + 3 * k = n := Nat.mod_add_div n 3
+  have hr : n % 3 < 3 := Nat.mod_lt _ (by decide)
+  have hm : n % 12 = 3 * (k % 4) + n % 3 := by dsimp [k]; omega
+  interval_cases hj : n % 3
+  · have hindex : 3 * k = n := by omega
+    have hval : n + 9 < 3 * padicValInt 2 (y n) ↔ ((ints k).1 : ZMod 16) = 0 := by
+      simpa only [add_zero, hindex] using
+        high_valuation_iff_residue_zero (r := 0) hscaled.1 (hnz _) (by decide)
+    exact hval.trans (hres.1.trans (by omega))
+  · have hindex : 3 * k + 1 = n := by omega
+    have hval : n + 9 < 3 * padicValInt 2 (y n) ↔ ((ints k).2.1 : ZMod 16) = 0 := by
+      simpa only [hindex] using
+        high_valuation_iff_residue_zero (r := 1) hscaled.2.1 (hnz _) (by decide)
+    exact hval.trans (hres.2.1.trans (by omega))
+  · have hindex : 3 * k + 2 = n := by omega
+    have hval : n + 9 < 3 * padicValInt 2 (y n) ↔ ((ints k).2.2 : ZMod 16) = 0 := by
+      simpa only [hindex] using
+        high_valuation_iff_residue_zero (r := 2) hscaled.2.2 (hnz _) (by decide)
+    constructor
+    · exact fun h => (hres.2.2 (hval.mp h)).elim
+    · omega
+
+end OMA.A126326
+
+namespace OMA.A126326
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 4000000 in
+theorem exclude_candidate_powers :
+    let PairState := (List ℕ × ℕ × ℕ × ℕ)
+    let PairSeed := (([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
+        6594, 3936, 1504) : PairState)
+    let FirstValue := (fun (t : PairState) =>
+      2 * Prod.fst (Prod.snd t) + Prod.fst (Prod.snd (Prod.snd t)) - Prod.snd (Prod.snd (Prod.snd t)))
+    let SecondValue := (fun (t : PairState) =>
+      FirstValue t + Prod.fst (Prod.snd (Prod.snd t)))
+    let PairStep := (fun (t : PairState) =>
+      (Prod.fst t ++ [FirstValue t, SecondValue t], SecondValue t,
+        2 * Prod.fst (Prod.snd t), Prod.fst (Prod.snd (Prod.snd t))))
+    let q := (fun k : ℕ => PairStep^[k] PairSeed)
+    let X := (fun k : ℕ => FirstValue (q k))
+    let Y := (fun k : ℕ => SecondValue (q k))
+    ∀ k : ℕ,
+      (∀ e : Fin 9, (∀ u ∈ (q k).1, u ^ (e.val + 2) ≠ X k) ∧
+        (∀ u ∈ (q k).1 ++ [X k], u ^ (e.val + 2) ≠ Y k)) ∧
+      (∀ u j, u ∈ (q k).1 → 11 ≤ j →
+        u ^ j ≠ X k ∧ (3 * padicValNat 2 (Y k) ≤ k + 9 → u ^ j ≠ Y k)) ∧
+      (∀ j, 2 ≤ j → X k ^ j ≠ Y k) ∧
+      (k + 9 < 3 * padicValNat 2 (Y k) → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10) ∧
+      (k % 12 = 9 → (Y k : ZMod 9) = 5) ∧ (k % 12 = 10 → (Y k : ZMod 9) = 6) := by
   intro PairState PairSeed FirstValue SecondValue PairStep q X Y
   have pair_advance (k : ℕ) :
       q (k + 1) = ((q k).1 ++ [X k, Y k], Y k, 2 * (q k).2.1, (q k).2.2.1) := by
@@ -492,7 +1088,84 @@ theorem exclude_bounded_powers :
     · exact early_powers_avoid u hearly _ (by omega) (by have := e.isLt; omega) k
     · exact avoids_candidate_gap pair_order (Or.inr (late_gap e false hi)) k
     · exact avoids_candidate_gap pair_order (Or.inr (late_gap e true hi)) k
-  intro k e
+  have x0 : X 0 = 15620 := by decide
+  have x1 : X 1 = 48364 := by decide
+  have x2 : X 2 = 149028 := by decide
+  have y0 : Y 0 = 19556 := by decide
+  have y1 : Y 1 = 61552 := by decide
+  have y2 : Y 2 = 188140 := by decide
+  have xInt (n : ℕ) : (X (n + 3) : ℤ) = 2 * X (n + 2) + 4 * X (n + 1) - 2 * X n := by
+    exact_mod_cast (pair_recurrences n).1
+  have yInt (n : ℕ) : (Y (n + 3) : ℤ) = 2 * Y (n + 2) + 4 * Y (n + 1) - 2 * Y n := by
+    exact_mod_cast (pair_recurrences n).2
+  have xmono : Monotone X := monotone_nat_of_le_succ fun i =>
+    ((pair_order i).1.trans (pair_order i).2).le
+  have xlarge (n : ℕ) : 1 < X n :=
+    (by decide : 1 < X 0).trans_le (xmono (Nat.zero_le n))
+  have ylarge (n : ℕ) : 1 < Y n := (xlarge n).trans (pair_order n).1
+  have vx (n : ℕ) : padicValNat 2 (X n) = n / 3 + (if n % 6 = 3 then 3 else 2) :=
+    first_pair_value_valuation X xInt x0 x1 x2 n
+  have vy (n : ℕ) : n / 3 + 2 ≤ padicValNat 2 (Y n) :=
+    recurrence_valuation_lower Y yInt (by rw [y0]; decide) (by rw [y1]; decide)
+      (by rw [y2]; decide) (fun n => (lt_trans Nat.zero_lt_one (ylarge n)).ne') n
+  obtain ⟨r, hrlo, hrhi, hroot⟩ := exists_spectral_root
+  have hr : 0 < r := by linarith
+  let θ (u : ℕ) : ℝ := (u : ℝ) / r ^ (3 * padicValNat 2 u)
+  have xBand {n : ℕ} (hn : 3 ≤ n) :
+      15650 * r ^ n < (X n : ℝ) ∧ (X n : ℝ) < 19850 * r ^ n := by
+    have h := cubic_x_bounds (fun k => (X k : ℝ)) hrlo hrhi hroot
+      (fun k => (pair_recurrences k).1) (by exact_mod_cast x0) (by exact_mod_cast x1)
+      (by exact_mod_cast x2) hn
+    exact ⟨h.1, h.2.trans (mul_lt_mul_of_pos_right (by norm_num) (pow_pos hr n))⟩
+  have yBand {n : ℕ} (hn : 3 ≤ n) :
+      15650 * r ^ n < (Y n : ℝ) ∧ (Y n : ℝ) < 19850 * r ^ n := by
+    have h := cubic_y_bounds (fun k => (Y k : ℝ)) hrlo hrhi hroot
+      (fun k => (pair_recurrences k).2) (by exact_mod_cast y0) (by exact_mod_cast y1)
+      (by exact_mod_cast y2) hn
+    exact ⟨(mul_lt_mul_of_pos_right (by norm_num) (pow_pos hr n)).trans h.1, h.2⟩
+  have first_band (n : ℕ) : 3 / 5 < θ (X n) ∧ θ (X n) < 230 := by
+    dsimp only [θ]
+    by_cases small : n < 3
+    · have h := (early_pairs_normalization r hrlo hrhi n small).1
+      exact ⟨h.1, h.2.trans (by norm_num)⟩
+    · have h := xBand (by omega : 3 ≤ n)
+      have hv := vx n
+      have hvlo : n + 4 ≤ 3 * padicValNat 2 (X n) := by split at hv <;> omega
+      have hvhi : 3 * padicValNat 2 (X n) ≤ n + 9 := by split at hv <;> omega
+      exact normalized_output_band hrlo hrhi h.1 h.2 hvlo hvhi
+  have second_band (n : ℕ) (normal : 3 * padicValNat 2 (Y n) ≤ n + 9) :
+      3 / 5 < θ (Y n) ∧ θ (Y n) < 230 := by
+    dsimp only [θ]
+    by_cases small : n < 3
+    · have h := (early_pairs_normalization r hrlo hrhi n small).2
+      exact ⟨h.2 normal, h.1⟩
+    · have h := yBand (by omega : 3 ≤ n)
+      have hw := vy n
+      exact normalized_output_band hrlo hrhi h.1 h.2 (by omega) normal
+  have bases (k u : ℕ) (hu : u ∈ (q k).1) (hu1 : u ≠ 1) :
+      θ u ≤ 4 / 5 ∨ 9 / 5 ≤ θ u := by
+    rcases early_or_late k u hu with hearly | ⟨i, hi, rfl | rfl⟩
+    · exact early_normalization r hrlo hrhi u hearly hu1
+    · exact normalized_base_band hrlo hrhi (v := padicValNat 2 (X i)) (xBand hi).1 (xBand hi).2
+    · exact normalized_base_band hrlo hrhi (v := padicValNat 2 (Y i)) (yBand hi).1 (yBand hi).2
+  have excludes_high (k u j : ℕ) (hu : u ∈ (q k).1) (hj : 11 ≤ j) :
+      u ^ j ≠ X k ∧ (3 * padicValNat 2 (Y k) ≤ k + 9 → u ^ j ≠ Y k) := by
+    rcases eq_or_ne u 1 with rfl | hne
+    · simpa only [one_pow] using
+        (show 1 ≠ X k ∧ (3 * padicValNat 2 (Y k) ≤ k + 9 → 1 ≠ Y k) from
+          ⟨(xlarge k).ne, fun _ => (ylarge k).ne⟩)
+    · exact ⟨normalized_excludes_high_power hr hj (bases k u hu hne) (first_band k),
+        fun h => normalized_excludes_high_power hr hj (bases k u hu hne) (second_band k h)⟩
+  intro k
+  have highY : k + 9 < 3 * padicValNat 2 (Y k) ↔ k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10 := by
+    have h := second_pair_high_valuation_int (fun j => (Y j : ℤ)) yInt
+      (by exact_mod_cast y0) (by exact_mod_cast y1) (by exact_mod_cast y2)
+      (fun j => by exact_mod_cast (lt_trans Nat.zero_lt_one (ylarge j)).ne') k
+    simpa only [padicValInt.of_nat] using h
+  have modNine := second_residues_mod_nine Y yInt y0 y1 y2 k
+  refine ⟨?_, fun u j hu hj => excludes_high k u j hu hj, same_pair_power_avoids k,
+    highY.mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega)⟩
+  intro e
   refine ⟨fun u hu => (avoid k e u hu).1, ?_⟩
   intro u hu
   rcases List.mem_append.mp hu with hold | hnew
@@ -502,11 +1175,64 @@ theorem exclude_bounded_powers :
 
 end OMA.A126326
 
+namespace OMA.A126326
+
+theorem finish_power_exclusion {k x y : ℕ} {l : List ℕ}
+    (bounded : ∀ e : Fin 9, (∀ u ∈ l, u ^ (e.val + 2) ≠ x) ∧
+      (∀ u ∈ l ++ [x], u ^ (e.val + 2) ≠ y))
+    (high : ∀ u j, u ∈ l → 11 ≤ j →
+      u ^ j ≠ x ∧ (3 * padicValNat 2 y ≤ k + 9 → u ^ j ≠ y))
+    (same : ∀ j, 2 ≤ j → x ^ j ≠ y)
+    (exceptional : k + 9 < 3 * padicValNat 2 y → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10)
+    (residue_nine : k % 12 = 9 → (y : ZMod 9) = 5)
+    (residue_ten : k % 12 = 10 → (y : ZMod 9) = 6)
+    (odd : ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧
+      (k % 12 = 1 ∨ (k % 12 = 9 ∧ ¬3 ∣ j)) ∧ u ^ j = y)
+    (even : k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = y) :
+    (¬∃ u ∈ l, ∃ j : ℕ, 2 ≤ j ∧ u ^ j = x) ∧
+    (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 2 ≤ j ∧ u ^ j = y) := by
+  have equals_mod_nine {u j : ℕ} (he : u ^ j = y) : (u : ZMod 9) ^ j = (y : ZMod 9) := by
+    simpa only [Nat.cast_pow] using congrArg (fun z : ℕ => (z : ZMod 9)) he
+  have none_nine {u j : ℕ} (hk : k % 12 = 9) (he : Even j ∨ 3 ∣ j) : u ^ j ≠ y :=
+    fun h => power_ne_five_mod_nine _ he ((equals_mod_nine h).trans (residue_nine hk))
+  have none_ten {u j : ℕ} (hk : k % 12 = 10) (he : 2 ≤ j) : u ^ j ≠ y :=
+    fun h => power_ne_six_mod_nine _ he ((equals_mod_nine h).trans (residue_ten hk))
+  refine ⟨no_power_from_bounded_cases (fun e => (bounded e).1) ?_ ?_,
+    no_power_from_bounded_cases (fun e => (bounded e).2) ?_ ?_⟩
+  · rintro ⟨u, hu, j, hj, _, he⟩
+    exact (high u j hu hj).1 he
+  · rintro ⟨u, hu, j, hj, _, he⟩
+    exact (high u j hu (by omega)).1 he
+  · rintro ⟨u, hu, j, hj, hodd, he⟩
+    rcases List.mem_append.mp hu with hold | hnew
+    · by_cases normal : 3 * padicValNat 2 y ≤ k + 9
+      · exact (high u j hold hj).2 normal he
+      · rcases exceptional (by omega) with hk | hk | hk
+        · exact odd ⟨u, hold, j, hj, hodd, Or.inl hk, he⟩
+        · by_cases h3 : 3 ∣ j
+          · exact none_nine hk (Or.inr h3) he
+          · exact odd ⟨u, hold, j, hj, hodd, Or.inr ⟨hk, h3⟩, he⟩
+        · exact none_ten hk (by omega) he
+    · obtain rfl := List.mem_singleton.mp hnew
+      exact same j (by omega) he
+  · rintro ⟨u, hu, j, hj, heven, he⟩
+    rcases List.mem_append.mp hu with hold | hnew
+    · by_cases normal : 3 * padicValNat 2 y ≤ k + 9
+      · exact (high u j hold (by omega)).2 normal he
+      · rcases exceptional (by omega) with hk | hk | hk
+        · exact even hk ⟨u, hold, j, hj, heven, he⟩
+        · exact none_nine hk (Or.inl heven) he
+        · exact none_ten hk (by omega) he
+    · obtain rfl := List.mem_singleton.mp hnew
+      exact same j (by omega) he
+
+end OMA.A126326
+
 namespace OMA.R_oeis_a126326_R1_H2_R1
 
 open OMA.A126326
 
-/-- No newly generated term is an odd power with exponent at least eleven. -/
+/-- For exponent at least eleven, the odd-power cases remaining after the congruence obstructions. -/
 def H1 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -514,10 +1240,10 @@ def H1 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    (¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ u ^ j = x) ∧
-    (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ u ^ j = x + h)
+    ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧
+      (k % 12 = 1 ∨ (k % 12 = 9 ∧ ¬3 ∣ j)) ∧ u ^ j = x + h
 
-/-- No newly generated term is an even power with exponent at least twelve. -/
+/-- For exponent at least twelve, the even-power case in the one residue class left. -/
 def H2 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -525,14 +1251,13 @@ def H2 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    (¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x) ∧
-    (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x + h)
+    k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x + h
 
 theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
   intro hodd heven k
   have odd := hodd k
   have even := heven k
-  exact ⟨no_power_from_bounded_cases (fun e => (exclude_bounded_powers k e).1) odd.1 even.1,
-    no_power_from_bounded_cases (fun e => (exclude_bounded_powers k e).2) odd.2 even.2⟩
+  obtain ⟨bounded, high, same, exceptional, r9, r10⟩ := exclude_candidate_powers k
+  exact finish_power_exclusion (k := k) bounded high same exceptional r9 r10 odd even
 
 end OMA.R_oeis_a126326_R1_H2_R1

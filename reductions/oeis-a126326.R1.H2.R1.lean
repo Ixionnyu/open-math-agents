@@ -774,6 +774,45 @@ theorem second_residues_mod_nine (y : ℕ → ℕ)
   rw [eq_t n, ← t_periodic.map_mod_nat]
   constructor <;> intro h <;> rw [h] <;> decide +kernel
 
+/-- A square second term in the exceptional class can occur only in three classes modulo 120. -/
+theorem second_square_classes (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
+    (n : ℕ) (hn : n % 12 = 1) (u : ℕ) (hu : u ^ 2 = y n) :
+    n % 120 = 25 ∨ n % 120 = 61 ∨ n % 120 = 73 := by
+  let advance (p : ZMod 41 × ZMod 41 × ZMod 41) :=
+    (p.2.1, p.2.2, 2 * p.2.2 + 4 * p.2.1 - 2 * p.1)
+  let seed : ZMod 41 × ZMod 41 × ZMod 41 := (19556, 61552, 188140)
+  let t (i : ℕ) := advance^[i] seed
+  have step (i : ℕ) : t (i + 1) = advance (t i) := Function.iterate_succ_apply' _ _ _
+  have rec_t (i : ℕ) : (t (i + 3)).1 = 2 * (t (i + 2)).1 + 4 * (t (i + 1)).1 - 2 * (t i).1 := by
+    rw [step (i + 2), step (i + 1), step i]
+  have periodic : Function.Periodic t 40 := by
+    intro i
+    have cycle : advance^[40] seed = seed := by decide +kernel
+    dsimp only [t]
+    rw [Function.iterate_add_apply, cycle]
+  have rec_y (i : ℕ) : (y (i + 3) : ZMod 41) =
+      2 * y (i + 2) + 4 * y (i + 1) - 2 * y i := by
+    have h := congrArg (Int.castRingHom (ZMod 41)) (hy i)
+    simpa only [map_add, map_sub, map_mul, Int.coe_castRingHom, Int.cast_natCast, Int.cast_ofNat] using h
+  have eq_t (i : ℕ) : (y i : ZMod 41) = (t i).1 := by
+    induction i using Nat.strong_induction_on with
+    | h i ih =>
+      by_cases small : i < 3
+      · interval_cases i
+        · rw [hy0]; decide +kernel
+        · rw [hy1]; decide +kernel
+        · rw [hy2]; decide +kernel
+      · obtain ⟨a, rfl⟩ : ∃ a, i = a + 3 := ⟨i - 3, by omega⟩
+        rw [rec_y, rec_t, ih (a + 2) (by omega), ih (a + 1) (by omega), ih a (by omega)]
+  have square_table : ∀ i : Fin 40, i.val % 4 = 1 → ∀ a : ZMod 41, a ^ 2 = (t i).1 →
+      i.val = 21 ∨ i.val = 25 ∨ i.val = 33 := by decide +kernel
+  have cast_square : (u : ZMod 41) ^ 2 = (t (n % 40)).1 := by
+    rw [← Nat.cast_pow, hu, eq_t, periodic.map_mod_nat]
+  rcases square_table ⟨n % 40, Nat.mod_lt _ (by decide)⟩ (by dsimp; omega) u cast_square with h | h | h
+  all_goals dsimp at h; omega
+
 theorem power_ne_five_mod_nine (a : ZMod 9) {j : ℕ} (h : Even j ∨ 3 ∣ j) : a ^ j ≠ 5 := by
   have nonsquare : ∀ b : ZMod 9, b ^ 2 ≠ 5 := by decide +kernel
   have noncube : ∀ b : ZMod 9, b ^ 3 ≠ 5 := by decide +kernel
@@ -945,7 +984,8 @@ theorem exclude_candidate_powers :
         u ^ j ≠ X k ∧ (3 * padicValNat 2 (Y k) ≤ k + 9 → u ^ j ≠ Y k)) ∧
       (∀ j, 2 ≤ j → X k ^ j ≠ Y k) ∧
       (k + 9 < 3 * padicValNat 2 (Y k) → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10) ∧
-      (k % 12 = 9 → (Y k : ZMod 9) = 5) ∧ (k % 12 = 10 → (Y k : ZMod 9) = 6) := by
+      (k % 12 = 9 → (Y k : ZMod 9) = 5) ∧ (k % 12 = 10 → (Y k : ZMod 9) = 6) ∧
+      (k % 12 = 1 → ∀ u, u ^ 2 = Y k → k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73) := by
   intro PairState PairSeed FirstValue SecondValue PairStep q X Y
   have pair_advance (k : ℕ) :
       q (k + 1) = ((q k).1 ++ [X k, Y k], Y k, 2 * (q k).2.1, (q k).2.2.1) := by
@@ -1164,7 +1204,8 @@ theorem exclude_candidate_powers :
     simpa only [padicValInt.of_nat] using h
   have modNine := second_residues_mod_nine Y yInt y0 y1 y2 k
   refine ⟨?_, fun u j hu hj => excludes_high k u j hu hj, same_pair_power_avoids k,
-    highY.mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega)⟩
+    highY.mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega),
+    second_square_classes Y yInt y0 y1 y2 k⟩
   intro e
   refine ⟨fun u hu => (avoid k e u hu).1, ?_⟩
   intro u hu
@@ -1186,9 +1227,11 @@ theorem finish_power_exclusion {k x y : ℕ} {l : List ℕ}
     (exceptional : k + 9 < 3 * padicValNat 2 y → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10)
     (residue_nine : k % 12 = 9 → (y : ZMod 9) = 5)
     (residue_ten : k % 12 = 10 → (y : ZMod 9) = 6)
+    (square : k % 12 = 1 → ∀ u, u ^ 2 = y → k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73)
     (odd : ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧
       (k % 12 = 1 ∨ (k % 12 = 9 ∧ ¬3 ∣ j)) ∧ u ^ j = y)
-    (even : k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = y) :
+    (even : (k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73) →
+      ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = y) :
     (¬∃ u ∈ l, ∃ j : ℕ, 2 ≤ j ∧ u ^ j = x) ∧
     (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 2 ≤ j ∧ u ^ j = y) := by
   have equals_mod_nine {u j : ℕ} (he : u ^ j = y) : (u : ZMod 9) ^ j = (y : ZMod 9) := by
@@ -1220,7 +1263,9 @@ theorem finish_power_exclusion {k x y : ℕ} {l : List ℕ}
     · by_cases normal : 3 * padicValNat 2 y ≤ k + 9
       · exact (high u j hold (by omega)).2 normal he
       · rcases exceptional (by omega) with hk | hk | hk
-        · exact even hk ⟨u, hold, j, hj, heven, he⟩
+        · obtain ⟨v, hv⟩ := heven
+          have hsq : (u ^ v) ^ 2 = y := by simpa [← pow_mul, Nat.mul_two, ← hv] using he
+          exact even (square hk _ hsq) ⟨u, hold, j, hj, ⟨v, hv⟩, he⟩
         · exact none_nine hk (Or.inl heven) he
         · exact none_ten hk (by omega) he
     · obtain rfl := List.mem_singleton.mp hnew
@@ -1243,7 +1288,7 @@ def H1 : Prop :=
     ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧
       (k % 12 = 1 ∨ (k % 12 = 9 ∧ ¬3 ∣ j)) ∧ u ^ j = x + h
 
-/-- For exponent at least twelve, the even-power case in the one residue class left. -/
+/-- For exponent at least twelve, the even-power case in the three residue classes left. -/
 def H2 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -1251,13 +1296,14 @@ def H2 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x + h
+    (k % 120 = 25 ∨ k % 120 = 61 ∨ k % 120 = 73) →
+      ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x + h
 
 theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
   intro hodd heven k
   have odd := hodd k
   have even := heven k
-  obtain ⟨bounded, high, same, exceptional, r9, r10⟩ := exclude_candidate_powers k
-  exact finish_power_exclusion (k := k) bounded high same exceptional r9 r10 odd even
+  obtain ⟨bounded, high, same, exceptional, r9, r10, sq⟩ := exclude_candidate_powers k
+  exact finish_power_exclusion (k := k) bounded high same exceptional r9 r10 sq odd even
 
 end OMA.R_oeis_a126326_R1_H2_R1

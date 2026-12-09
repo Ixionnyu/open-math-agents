@@ -1003,6 +1003,44 @@ theorem odd_prime_square_impossible (y : ℕ → ℕ)
   have hnonsquare : ∀ r : ZMod 3041, r ^ 2 ≠ 1940 := by decide +kernel
   exact hnonsquare _ ((hs 3041).trans hval)
 
+/-- In the first exceptional class, the modulo 41 and modulo 61 fifth-power tests conflict. -/
+theorem second_pair_not_fifth_power (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
+    (n : ℕ) (hn : n % 12 = 1) (u : ℕ) (hu : u ^ 5 = y n) : False := by
+  let step (p : ℕ) (s : ZMod p × ZMod p × ZMod p) : ZMod p × ZMod p × ZMod p :=
+    (s.2.1, s.2.2, 2 * s.2.2 + 4 * s.2.1 - 2 * s.1)
+  let state (p i : ℕ) : ZMod p × ZMod p × ZMod p := (step p)^[i] (19556, 61552, 188140)
+  have state_eq (p i : ℕ) : state p i = ((y i : ZMod p), (y (i + 1) : ZMod p), (y (i + 2) : ZMod p)) := by
+    induction i with
+    | zero => simp [state, hy0, hy1, hy2]
+    | succ i ih =>
+      have h := congrArg (Int.castRingHom (ZMod p)) (hy i)
+      have hcast : (y (i + 3) : ZMod p) =
+          2 * (y (i + 2) : ZMod p) + 4 * (y (i + 1) : ZMod p) - 2 * (y i : ZMod p) := by
+        simpa only [map_add, map_sub, map_mul, Int.coe_castRingHom, Int.cast_natCast, Int.cast_ofNat]
+          using h
+      change (step p)^[i + 1] (19556, 61552, 188140) = _
+      rw [Function.iterate_succ_apply']
+      change step p (state p i) = _
+      rw [ih]
+      simp only [step, Nat.add_assoc, hcast]
+  have root (p : ℕ) (cycle : state p 120 = state p 0) :
+      (u : ZMod p) ^ 5 = (state p (n % 120)).1 := by
+    have periodic : Function.Periodic (state p) 120 := by
+      intro i
+      change (step p)^[i + 120] (19556, 61552, 188140) = _
+      rw [Function.iterate_add_apply]
+      change (step p)^[i] (state p 120) = _
+      rw [cycle]
+      rfl
+    rw [periodic.map_mod_nat, state_eq, ← Nat.cast_pow, hu]
+  have table : ∀ i : Fin 120, i.val % 12 = 1 →
+      (∃ v : ZMod 41, v ^ 5 = (state 41 i.val).1) →
+      (∃ v : ZMod 61, v ^ 5 = (state 61 i.val).1) → False := by decide +kernel
+  exact table ⟨n % 120, Nat.mod_lt _ (by decide)⟩ (by change n % 120 % 12 = 1; omega)
+    ⟨u, root 41 (by decide +kernel)⟩ ⟨u, root 61 (by decide +kernel)⟩
+
 private theorem no_second_square (y : ℕ → ℕ)
     (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
     (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140) (n : ℕ)
@@ -1134,7 +1172,7 @@ theorem exclude_candidate_powers :
       (∀ j, 2 ≤ j → X k ^ j ≠ Y k) ∧
       (k + 9 < 3 * padicValNat 2 (Y k) → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10) ∧
       (k % 12 = 9 → (Y k : ZMod 9) = 5) ∧ (k % 12 = 10 → (Y k : ZMod 9) = 6) ∧
-      (k % 12 = 1 → ∀ u, u ^ 2 ≠ Y k) := by
+      (k % 12 = 1 → (∀ u, u ^ 2 ≠ Y k) ∧ ∀ u, u ^ 5 ≠ Y k) := by
   intro PairState PairSeed FirstValue SecondValue PairStep q X Y
   have pair_advance (k : ℕ) :
       q (k + 1) = ((q k).1 ++ [X k, Y k], Y k, 2 * (q k).2.1, (q k).2.2.1) := by
@@ -1354,7 +1392,7 @@ theorem exclude_candidate_powers :
   have modNine := second_residues_mod_nine Y yInt y0 y1 y2 k
   refine ⟨?_, fun u j hu hj => excludes_high k u j hu hj, same_pair_power_avoids k,
     highY.mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega),
-    no_second_square Y yInt y0 y1 y2 k⟩
+    fun hk => ⟨no_second_square Y yInt y0 y1 y2 k hk, second_pair_not_fifth_power Y yInt y0 y1 y2 k hk⟩⟩
   intro e
   refine ⟨fun u hu => (avoid k e u hu).1, ?_⟩
   intro u hu
@@ -1424,7 +1462,7 @@ namespace OMA.R_oeis_a126326_R1_H2_R1
 
 open OMA.A126326
 
-/-- The remaining odd powers at second-term indices congruent to one modulo twelve. -/
+/-- At indices congruent to one, the remaining odd powers have exponent prime to five. -/
 def H1 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -1432,7 +1470,7 @@ def H1 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ u ^ j = x + h
+    k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ ¬5 ∣ j ∧ u ^ j = x + h
 
 /-- The remaining odd powers at indices congruent to nine have exponent prime to three. -/
 def H2 : Prop :=
@@ -1448,11 +1486,15 @@ theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
   intro hodd hother k
   have less := hodd k
   have more := hother k
-  obtain ⟨bounded, high, same, exceptional, r9, r10, sq⟩ := exclude_candidate_powers k
-  apply finish_power_exclusion (k := k) bounded high same exceptional r9 r10 sq
+  obtain ⟨bounded, high, same, exceptional, r9, r10, powers⟩ := exclude_candidate_powers k
+  apply finish_power_exclusion (k := k) bounded high same exceptional r9 r10 (fun hk => (powers hk).1)
   rintro ⟨u, hu, j, hj, hoddj, hk, hpow⟩
   rcases hk with h | ⟨h, h3⟩
-  · exact less h ⟨u, hu, j, hj, hoddj, hpow⟩
+  · by_cases h5 : 5 ∣ j
+    · obtain ⟨v, hv⟩ := h5
+      apply (powers h).2 (u ^ v)
+      rwa [← pow_mul, Nat.mul_comm v 5, ← hv]
+    · exact less h ⟨u, hu, j, hj, hoddj, h5, hpow⟩
   · exact more h ⟨u, hu, j, hj, hoddj, h3, hpow⟩
 
 end OMA.R_oeis_a126326_R1_H2_R1

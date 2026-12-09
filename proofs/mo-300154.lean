@@ -1,6 +1,8 @@
 import OMAStatements.S_mo_300154
 import Mathlib
 
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/ee65835699c0f051c4eb3d3d6cbb59f61a58cba7/proofs/mo-300154.lean
+
 namespace OMA.P_mo_300154
 
 open OMA.S_mo_300154 Matrix
@@ -11,13 +13,10 @@ noncomputable def Ad : Fin 4 → Matrix (Fin 4) (Fin 4) ℂ := fun k => Matrix.s
 noncomputable def ad : Fin 4 → ℝ := ![1, 1, 1, 0]
 
 lemma Ad_herm (k : Fin 4) : (Ad k).IsHermitian := by
-  ext i j
-  simp only [Ad, conjTranspose_apply, single_apply]
-  by_cases h1 : k = i <;> by_cases h2 : k = j <;> simp [h1, h2]
+  simp [Ad, IsHermitian]
 
 lemma trace_Ad (k : Fin 4) (X : Matrix (Fin 4) (Fin 4) ℂ) : (Ad k * X).trace = X k k := by
-  simp only [Ad, Matrix.trace, Matrix.diag, Matrix.mul_apply, single_apply]
-  fin_cases k <;> simp [Fin.sum_univ_four]
+  simp [Ad, trace_single_mul]
 
 lemma obj (s : ℝ) (X : Matrix (Fin 4) (Fin 4) ℂ) :
     (Cmat 4 1 0 s * X).trace = X 0 0 + (-Complex.I * (s / 2)) * X 2 1
@@ -55,9 +54,7 @@ lemma lower (s : ℝ) (X : Matrix (Fin 4) (Fin 4) ℂ) (hX : Feasible Ad ad X) :
   have h2 := hc 2
   have h3 := hc 3
   simp only [trace_Ad, ad] at h0 h1 h2 h3
-  have hH : X 1 2 = star (X 2 1) := by
-    have := congrFun (congrFun hP.1 1) 2
-    simpa [conjTranspose_apply] using this.symm
+  have hH := (hP.1.apply 1 2).symm
   have q1 := hP.dotProduct_mulVec_nonneg ![0, 1, Complex.I, 0]
   have q2 := hP.dotProduct_mulVec_nonneg ![0, 1, -Complex.I, 0]
   simp [dotProduct, mulVec, Fin.sum_univ_four] at q1 q2
@@ -70,9 +67,10 @@ lemma lower (s : ℝ) (X : Matrix (Fin 4) (Fin 4) ℂ) (hX : Feasible Ad ad X) :
   obtain ⟨q2, -⟩ := q2
   simp at q1 q2
   simp
-  rcases le_or_gt 0 s with hs | hs
-  · rw [abs_of_nonneg hs]; nlinarith
-  · rw [abs_of_neg hs]; nlinarith
+  have him : |(X 2 1).im| ≤ 1 := abs_le.mpr ⟨by linarith, by linarith⟩
+  have hprod : |s * (X 2 1).im| ≤ |s| := by
+    simpa [abs_mul] using mul_le_mul_of_nonneg_left him (abs_nonneg s)
+  linarith [(abs_le.mp hprod).1]
 
 end OMA.P_mo_300154
 

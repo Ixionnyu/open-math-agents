@@ -1,7 +1,7 @@
 import OMAReductions.R_oeis_a126326_R1
 
 /- For the recurrence from https://github.com/lefttosolve2/open-math-agents/pull/125829,
-   squares and cubes of all sufficiently late terms lie strictly between consecutive candidates.
+   powers with exponents two through ten of late terms lie strictly between consecutive candidates.
    The exact finite base cases are checked by the kernel. -/
 
 namespace OMA.A126326
@@ -178,110 +178,155 @@ theorem cubic_y_bounds (u : ℕ → ℝ) {r : ℝ}
   exact bounds_from_spectral_error u hr (by norm_num)
     (by linarith only [hAlo]) (by linarith only [hAhi]) hk herr
 
-theorem cubic_pair_square_gap (x y : ℕ → ℝ)
-    (hx : ∀ k, x (k + 3) = 2 * x (k + 2) + 4 * x (k + 1) - 2 * x k)
-    (hy : ∀ k, y (k + 3) = 2 * y (k + 2) + 4 * y (k + 1) - 2 * y k)
-    (hx0 : x 0 = 15620) (hx1 : x 1 = 48364) (hx2 : x 2 = 149028)
-    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
-    {k : ℕ} (hk : 3 ≤ k) :
-    (y (2 * k + 8) < (x k) ^ 2 ∧ (x k) ^ 2 < x (2 * k + 9)) ∧
-    (y (2 * k + 8) < (y k) ^ 2 ∧ (y k) ^ 2 < x (2 * k + 9)) := by
-  obtain ⟨r, hrlo, hrhi, hroot⟩ := exists_spectral_root
-  have hr : 0 < r := by linarith
-  have hrp := pow_pos hr k
-  have hxk := cubic_x_bounds x hrlo hrhi hroot hx hx0 hx1 hx2 hk
-  have hyk := cubic_y_bounds y hrlo hrhi hroot hy hy0 hy1 hy2 hk
-  have hhigh := (cubic_x_bounds x hrlo hrhi hroot hx hx0 hx1 hx2
-    (show 3 ≤ 2 * k + 9 by omega)).1
-  have hlow := (cubic_y_bounds y hrlo hrhi hroot hy hy0 hy1 hy2
-    (show 3 ≤ 2 * k + 8 by omega)).2
-  have hr8 : 19850 * r ^ 8 < (15650 : ℝ) ^ 2 := by
-    calc
-      19850 * r ^ 8 ≤ 19850 * (3087 / 1000 : ℝ) ^ 8 := by
-        exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le (by linarith) _) (by norm_num)
-      _ < (15650 : ℝ) ^ 2 := by norm_num
-  have hr9 : (19850 : ℝ) ^ 2 < 15650 * r ^ 9 := by
-    calc
-      (19850 : ℝ) ^ 2 < 15650 * (3086 / 1000 : ℝ) ^ 9 := by norm_num
-      _ ≤ 15650 * r ^ 9 := by
-        exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) (by linarith) _) (by norm_num)
-  have midlow : y (2 * k + 8) < (15650 * r ^ k) ^ 2 := by
-    apply hlow.trans
-    rw [pow_add, show 2 * k = k * 2 by omega, pow_mul]
-    nlinarith only [mul_lt_mul_of_pos_right hr8 (pow_pos hrp 2)]
-  have midhigh : (19850 * r ^ k) ^ 2 < x (2 * k + 9) := by
-    refine lt_trans ?_ hhigh
-    rw [pow_add, show 2 * k = k * 2 by omega, pow_mul]
-    nlinarith only [mul_lt_mul_of_pos_right hr9 (pow_pos hrp 2)]
-  have bracket (z : ℝ) (hzlo : 15650 * r ^ k < z) (hzhi : z < 19850 * r ^ k) :
-      y (2 * k + 8) < z ^ 2 ∧ z ^ 2 < x (2 * k + 9) := by
-    have hzp : 0 ≤ z := (by positivity : 0 ≤ 15650 * r ^ k).trans hzlo.le
-    exact ⟨midlow.trans ((sq_lt_sq₀ (by positivity) hzp).mpr hzlo),
-      ((sq_lt_sq₀ hzp (by positivity)).mpr hzhi).trans midhigh⟩
-  exact ⟨bracket _ hxk.1 (hxk.2.trans (mul_lt_mul_of_pos_right (by norm_num) hrp)),
-    bracket _ ((mul_lt_mul_of_pos_right (by norm_num) hrp).trans hyk.1) hyk.2⟩
-
-
-private theorem scaled_cubic_power (r a : ℝ) (i j : ℕ) :
-    a * r ^ (3 * i + j) = (a * r ^ j) * (r ^ i) ^ 3 := by
-  rw [pow_add, show 3 * i = i * 3 by omega, pow_mul]
+private theorem scaled_power (r a : ℝ) (i e j : ℕ) :
+    a * r ^ (e * i + j) = (a * r ^ j) * (r ^ i) ^ e := by
+  rw [pow_add, Nat.mul_comm e i, pow_mul]
   ring
 
-/-- The cubes of the two sequences fall in successive gaps of the sorted pairs. -/
-theorem pair_cube_gap_real (x y : ℕ → ℝ)
+/-- Coefficient comparisons suffice to locate a power at the shifted index `e * i + j`. -/
+theorem power_gap_of_coefficients {r a b c d z left right : ℝ} {e i j k : ℕ}
+    (hr : 0 < r) (ha : 0 ≤ a) (he : e ≠ 0)
+    (hzlo : a * r ^ i < z) (hzhi : z < b * r ^ i)
+    (hleft : left < c * r ^ (e * i + j)) (hright : d * r ^ (e * i + k) < right)
+    (hc : c * r ^ j < a ^ e) (hd : b ^ e < d * r ^ k) :
+    left < z ^ e ∧ z ^ e < right := by
+  have hz : 0 ≤ z := (mul_nonneg ha (pow_nonneg hr.le i)).trans hzlo.le
+  have hscale := pow_pos (pow_pos hr i) e
+  constructor
+  · calc
+      left < c * r ^ (e * i + j) := hleft
+      _ < (a * r ^ i) ^ e := by
+        rw [scaled_power, mul_pow]
+        exact mul_lt_mul_of_pos_right hc hscale
+      _ < z ^ e := pow_lt_pow_left₀ hzlo (mul_nonneg ha (pow_nonneg hr.le i)) he
+  · calc
+      z ^ e < (b * r ^ i) ^ e := pow_lt_pow_left₀ hzhi hz he
+      _ < d * r ^ (e * i + k) := by
+        rw [scaled_power, mul_pow]
+        exact mul_lt_mul_of_pos_right hd hscale
+      _ < right := hright
+
+end OMA.A126326
+
+namespace OMA.A126326
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+/-- Exact rational comparisons locate each bounded power in a consecutive gap. -/
+theorem bounded_power_gap_real (x y : ℕ → ℝ)
     (hx : ∀ i, x (i + 3) = 2 * x (i + 2) + 4 * x (i + 1) - 2 * x i)
     (hy : ∀ i, y (i + 3) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
     (hx0 : x 0 = 15620) (hx1 : x 1 = 48364) (hx2 : x 2 = 149028)
     (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
-    {i : ℕ} (hi : 3 ≤ i) :
-    (x (3 * i + 17) < x i ^ 3 ∧ x i ^ 3 < y (3 * i + 17)) ∧
-    (y (3 * i + 17) < y i ^ 3 ∧ y i ^ 3 < x (3 * i + 18)) := by
+    (k : Fin 9) (side : Bool) {i : ℕ} (hi : 3 ≤ i) :
+    let z := (if side then y i else x i) ^ (k.val + 2)
+    ∃ j, (x j < z ∧ z < y j) ∨ (y j < z ∧ z < x (j + 1)) := by
+  intro z
+  -- The side is false for the first term of a pair and true for the second.
+  -- Each entry specifies two adjacent endpoints by side and relative index.
+  let gaps : Fin 9 → ((Bool × ℕ) × (Bool × ℕ)) × ((Bool × ℕ) × (Bool × ℕ)) := ![
+    (((true, 8), (false, 9)), ((true, 8), (false, 9))),
+    (((false, 17), (true, 17)), ((true, 17), (false, 18))),
+    (((true, 25), (false, 26)), ((true, 26), (false, 27))),
+    (((true, 34), (false, 35)), ((true, 35), (false, 36))),
+    (((true, 42), (false, 43)), ((false, 44), (true, 44))),
+    (((true, 51), (false, 52)), ((true, 52), (false, 53))),
+    (((true, 59), (false, 60)), ((true, 61), (false, 62))),
+    (((true, 68), (false, 69)), ((true, 70), (false, 71))),
+    (((false, 77), (true, 77)), ((true, 79), (false, 80)))]
+  let gap (k : Fin 9) (s : Bool) := if s then (gaps k).2 else (gaps k).1
+  let val (s : Bool) (j : ℕ) := if s then y j else x j
+  let low (s : Bool) : ℕ := if s then 19783 else 15650
+  let high (s : Bool) : ℕ := if s then 19850 else 15662
+  have endpoints (k : Fin 9) (s : Bool) :
+      let g := gap k s
+      high g.1.1 * 3086131 ^ g.1.2 < low s ^ (k.val + 2) * 1000000 ^ g.1.2 ∧
+      high s ^ (k.val + 2) * 1000000 ^ g.2.2 < low g.2.1 * 3086130 ^ g.2.2 := by
+    fin_cases k <;> cases s <;> decide +kernel
+  have adjacent (k : Fin 9) (s : Bool) :
+      let g := gap k s
+      (g.1.1 = false ∧ g.2.1 = true ∧ g.2.2 = g.1.2) ∨
+        (g.1.1 = true ∧ g.2.1 = false ∧ g.2.2 = g.1.2 + 1) := by
+    fin_cases k <;> cases s <;> decide +kernel
+  let g := gap k side
+  let e := k.val + 2
   obtain ⟨r, hrlo, hrhi, hroot⟩ := exists_spectral_root
   have hr : 0 < r := by linarith
-  have lo (j : ℕ) : (3086 / 1000 : ℝ) ^ j ≤ r ^ j :=
-    pow_le_pow_left₀ (by norm_num) (by linarith) j
-  have hi' (j : ℕ) : r ^ j ≤ (3087 / 1000 : ℝ) ^ j :=
-    pow_le_pow_left₀ hr.le (by linarith) j
-  have xLower : 15662 * r ^ 17 < (15650 : ℝ) ^ 3 :=
-    (mul_le_mul_of_nonneg_left (hi' 17) (by norm_num)).trans_lt (by norm_num)
-  have xUpper : (15662 : ℝ) ^ 3 < 19783 * r ^ 17 :=
-    (by norm_num : (15662 : ℝ) ^ 3 < 19783 * (3086 / 1000 : ℝ) ^ 17).trans_le
-      (mul_le_mul_of_nonneg_left (lo 17) (by norm_num))
-  have yLower : 19850 * r ^ 17 < (19783 : ℝ) ^ 3 :=
-    (mul_le_mul_of_nonneg_left (hi' 17) (by norm_num)).trans_lt (by norm_num)
-  have yUpper : (19850 : ℝ) ^ 3 < 15650 * r ^ 18 :=
-    (by norm_num : (19850 : ℝ) ^ 3 < 15650 * (3086 / 1000 : ℝ) ^ 18).trans_le
-      (mul_le_mul_of_nonneg_left (lo 18) (by norm_num))
-  have xBound {j : ℕ} (hj : 3 ≤ j) := cubic_x_bounds x hrlo hrhi hroot hx hx0 hx1 hx2 hj
-  have yBound {j : ℕ} (hj : 3 ≤ j) := cubic_y_bounds y hrlo hrhi hroot hy hy0 hy1 hy2 hj
-  have hxpos : 0 ≤ x i := (by positivity : 0 ≤ 15650 * r ^ i).trans (xBound hi).1.le
-  have hypos : 0 ≤ y i := (by positivity : 0 ≤ 19783 * r ^ i).trans (yBound hi).1.le
-  have hp := pow_pos (pow_pos hr i) 3
-  refine ⟨⟨?_, ?_⟩, ⟨?_, ?_⟩⟩
-  · calc
-      x (3 * i + 17) < 15662 * r ^ (3 * i + 17) := (xBound (by omega)).2
-      _ < (15650 * r ^ i) ^ 3 := by
-        rw [scaled_cubic_power, mul_pow]
-        exact mul_lt_mul_of_pos_right xLower hp
-      _ < x i ^ 3 := pow_lt_pow_left₀ (xBound hi).1 (by positivity) (by decide)
-  · calc
-      x i ^ 3 < (15662 * r ^ i) ^ 3 := pow_lt_pow_left₀ (xBound hi).2 hxpos (by decide)
-      _ < 19783 * r ^ (3 * i + 17) := by
-        rw [scaled_cubic_power, mul_pow]
-        exact mul_lt_mul_of_pos_right xUpper hp
-      _ < y (3 * i + 17) := (yBound (by omega)).1
-  · calc
-      y (3 * i + 17) < 19850 * r ^ (3 * i + 17) := (yBound (by omega)).2
-      _ < (19783 * r ^ i) ^ 3 := by
-        rw [scaled_cubic_power, mul_pow]
-        exact mul_lt_mul_of_pos_right yLower hp
-      _ < y i ^ 3 := pow_lt_pow_left₀ (yBound hi).1 (by positivity) (by decide)
-  · calc
-      y i ^ 3 < (19850 * r ^ i) ^ 3 := pow_lt_pow_left₀ (yBound hi).2 hypos (by decide)
-      _ < 15650 * r ^ (3 * i + 18) := by
-        rw [scaled_cubic_power, mul_pow]
-        exact mul_lt_mul_of_pos_right yUpper hp
-      _ < x (3 * i + 18) := (xBound (by omega)).1
+  have bounds (s : Bool) {j : ℕ} (hj : 3 ≤ j) :
+      (low s : ℝ) * r ^ j < val s j ∧ val s j < (high s : ℝ) * r ^ j := by
+    cases s
+    · exact cubic_x_bounds x hrlo hrhi hroot hx hx0 hx1 hx2 hj
+    · exact cubic_y_bounds y hrlo hrhi hroot hy hy0 hy1 hy2 hj
+  have he : 0 < e := by dsimp [e]; omega
+  have hindex (j : ℕ) : 3 ≤ e * i + j := by
+    have hmul := Nat.mul_le_mul_right i (show 1 ≤ e by omega)
+    omega
+  have hn := endpoints k side
+  have hl : (high g.1.1 : ℝ) * (3086131 / 1000000 : ℝ) ^ g.1.2 < (low side : ℝ) ^ e := by
+    rw [div_pow, ← mul_div_assoc, div_lt_iff₀ (by positivity)]
+    exact_mod_cast hn.1
+  have hu : (high side : ℝ) ^ e < (low g.2.1 : ℝ) * (3086130 / 1000000 : ℝ) ^ g.2.2 := by
+    rw [div_pow, ← mul_div_assoc, lt_div_iff₀ (by positivity)]
+    exact_mod_cast hn.2
+  have hgap := power_gap_of_coefficients hr (Nat.cast_nonneg _) he.ne' (bounds side hi).1
+    (bounds side hi).2 (bounds g.1.1 (hindex g.1.2)).2 (bounds g.2.1 (hindex g.2.2)).1
+    ((mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hrhi _) (Nat.cast_nonneg _)).trans_lt hl)
+    (hu.trans_le (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hrlo _) (Nat.cast_nonneg _)))
+  change val g.1.1 (e * i + g.1.2) < z ∧ z < val g.2.1 (e * i + g.2.2) at hgap
+  have hg : (g.1.1 = false ∧ g.2.1 = true ∧ g.2.2 = g.1.2) ∨
+      (g.1.1 = true ∧ g.2.1 = false ∧ g.2.2 = g.1.2 + 1) := adjacent k side
+  refine ⟨e * i + g.1.2, ?_⟩
+  rcases hg with ⟨ha, hb, hj⟩ | ⟨ha, hb, hj⟩
+  · exact Or.inl (by simpa only [val, ha, hb, hj, Bool.false_eq_true, if_false, if_true] using hgap)
+  · exact Or.inr (by
+      simpa only [val, ha, hb, hj, Nat.add_assoc, Bool.false_eq_true, if_false, if_true] using hgap)
+
+end OMA.A126326
+
+namespace OMA.A126326
+
+/-- Strict gaps in the interleaved list contain no candidate at any index. -/
+theorem avoids_candidate_gap {x y : ℕ → ℕ}
+    (ordered : ∀ i, x i < y i ∧ y i < x (i + 1)) {z : ℕ}
+    (gap : z < x 0 ∨ ∃ i, (x i < z ∧ z < y i) ∨ (y i < z ∧ z < x (i + 1)))
+    (k : ℕ) : z ≠ x k ∧ z ≠ y k := by
+  have xmono : Monotone x := monotone_nat_of_le_succ fun i =>
+    ((ordered i).1.trans (ordered i).2).le
+  have ymono : Monotone y := monotone_nat_of_le_succ fun i =>
+    ((ordered i).2.trans (ordered (i + 1)).1).le
+  rcases gap with below | ⟨i, ⟨lower, upper⟩ | ⟨lower, upper⟩⟩
+  · have h := below.trans_le (xmono (Nat.zero_le k))
+    exact ⟨h.ne, (h.trans (ordered k).1).ne⟩
+  · constructor
+    · by_cases hk : k ≤ i
+      · exact ((xmono hk).trans_lt lower).ne'
+      · exact ((upper.trans (ordered i).2).trans_le (xmono (by omega))).ne
+    · by_cases hk : i ≤ k
+      · exact (upper.trans_le (ymono hk)).ne
+      · exact (((ordered k).2.trans_le (xmono (by omega))).trans lower).ne'
+  · by_cases hk : k ≤ i
+    · have h := (ymono hk).trans_lt lower
+      exact ⟨((ordered k).1.trans h).ne', h.ne'⟩
+    · have h := upper.trans_le (xmono (by omega : i + 1 ≤ k))
+      exact ⟨h.ne, (h.trans (ordered k).1).ne⟩
+
+/-- A certificate for exponents two through ten leaves only the two higher parity classes. -/
+theorem no_power_from_bounded_cases {l : List ℕ} {x : ℕ}
+    (bounded : ∀ e : Fin 9, ∀ u ∈ l, u ^ ((e : ℕ) + 2) ≠ x)
+    (odd : ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ u ^ j = x)
+    (even : ¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x) :
+    ¬∃ u ∈ l, ∃ j : ℕ, 2 ≤ j ∧ u ^ j = x := by
+  rintro ⟨u, hu, j, hj, hjx⟩
+  by_cases small : j ≤ 10
+  · let e : Fin 9 := ⟨j - 2, by omega⟩
+    have he : (e : ℕ) + 2 = j := by dsimp [e]; omega
+    exact bounded e u hu (by simpa only [he] using hjx)
+  · rcases Nat.even_or_odd j with hev | hod
+    · have hj12 : 12 ≤ j := by
+        obtain ⟨m, hm⟩ := hev
+        omega
+      exact even ⟨u, hu, j, hj12, hev, hjx⟩
+    · exact odd ⟨u, hu, j, by omega, hod, hjx⟩
 
 end OMA.A126326
 
@@ -289,7 +334,7 @@ namespace OMA.A126326
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 4000000 in
-theorem exclude_squares_and_cubes :
+theorem exclude_bounded_powers :
     let PairState := (List ℕ × ℕ × ℕ × ℕ)
     let PairSeed := (([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
         6594, 3936, 1504) : PairState)
@@ -303,8 +348,8 @@ theorem exclude_squares_and_cubes :
     let q := (fun k : ℕ => PairStep^[k] PairSeed)
     let X := (fun k : ℕ => FirstValue (q k))
     let Y := (fun k : ℕ => SecondValue (q k))
-    ∀ k, ((∀ u ∈ (q k).1, u ^ 2 ≠ X k) ∧ (∀ u ∈ (q k).1 ++ [X k], u ^ 2 ≠ Y k)) ∧
-      ((∀ u ∈ (q k).1, u ^ 3 ≠ X k) ∧ (∀ u ∈ (q k).1 ++ [X k], u ^ 3 ≠ Y k)) := by
+    ∀ (k : ℕ) (e : Fin 9), (∀ u ∈ (q k).1, u ^ (e.val + 2) ≠ X k) ∧
+      (∀ u ∈ (q k).1 ++ [X k], u ^ (e.val + 2) ≠ Y k) := by
   intro PairState PairSeed FirstValue SecondValue PairStep q X Y
   have pair_advance (k : ℕ) :
       q (k + 1) = ((q k).1 ++ [X k, Y k], Y k, 2 * (q k).2.1, (q k).2.2.1) := by
@@ -326,11 +371,6 @@ theorem exclude_squares_and_cubes :
     rw [pair_advance]
     dsimp only at inv ⊢
     omega
-
-  have xmono : Monotone X :=
-    monotone_nat_of_le_succ fun i => ((pair_order i).1.trans (pair_order i).2).le
-  have ymono : Monotone Y :=
-    monotone_nat_of_le_succ fun i => ((pair_order i).2.trans (pair_order (i + 1)).1).le
 
   have pair_laws (k : ℕ) :
       (X k : ℝ) = 2 * (q k).2.1 + (q k).2.2.1 - (q k).2.2.2 ∧
@@ -388,30 +428,6 @@ theorem exclude_squares_and_cubes :
         · exact (pair_mem_next i).1
         · exact (pair_mem_next i).2
 
-  have early_square_gap :
-      ∀ u ∈ (q 3).1, u ^ 2 < X 0 ∨
-        ∃ i : Fin 15,
-          (X (i : ℕ) < u ^ 2 ∧ u ^ 2 < Y (i : ℕ)) ∨
-          (Y (i : ℕ) < u ^ 2 ∧ u ^ 2 < X ((i : ℕ) + 1)) := by
-    decide +kernel
-
-  have early_square_avoids (u : ℕ) (hu : u ∈ (q 3).1) (k : ℕ) : u ^ 2 ≠ X k ∧ u ^ 2 ≠ Y k := by
-    rcases early_square_gap u hu with h | ⟨i, ⟨hlo, hhi⟩ | ⟨hlo, hhi⟩⟩
-    · have h' := h.trans_le (xmono (Nat.zero_le k))
-      exact ⟨h'.ne, (h'.trans (pair_order k).1).ne⟩
-    · constructor
-      · by_cases hk : k ≤ (i : ℕ)
-        · exact ((xmono hk).trans_lt hlo).ne'
-        · exact (hhi.trans ((pair_order i).2.trans_le (xmono (by omega)))).ne
-      · by_cases hk : (i : ℕ) ≤ k
-        · exact (hhi.trans_le (ymono hk)).ne
-        · exact (((pair_order k).2.trans_le (xmono (by omega))).trans hlo).ne'
-    · by_cases hk : k ≤ (i : ℕ)
-      · have h := (ymono hk).trans_lt hlo
-        exact ⟨((pair_order k).1.trans h).ne', h.ne'⟩
-      · have h := hhi.trans_le (xmono (by omega : (i : ℕ) + 1 ≤ k))
-        exact ⟨h.ne, (h.trans (pair_order k).1).ne⟩
-
   have same_pair_power_avoids (k j : ℕ) (hj : 2 ≤ j) :
       X k ^ j ≠ Y k := by
     have b := pair_invariant k
@@ -424,111 +440,65 @@ theorem exclude_squares_and_cubes :
       exact Nat.mul_le_mul_right _ bound
     exact (size.trans_le (sq.trans (Nat.pow_le_pow_right (by omega) hj))).ne'
 
-  have late_square_gap {i : ℕ} (hi : 3 ≤ i) :
-      (Y (2 * i + 8) < X i ^ 2 ∧ X i ^ 2 < X (2 * i + 9)) ∧
-      (Y (2 * i + 8) < Y i ^ 2 ∧ Y i ^ 2 < X (2 * i + 9)) := by
-    have real_gap := cubic_pair_square_gap (fun k => (X k : ℝ)) (fun k => (Y k : ℝ))
+  have early_powers_avoid (u : ℕ) (hu : u ∈ (q 3).1) (j : ℕ)
+      (hj : 2 ≤ j) (hj' : j ≤ 10) (k : ℕ) : u ^ j ≠ X k ∧ u ^ j ≠ Y k := by
+    -- Search the first hundred pairs for the first output above each power.
+    let candidates := ((q 100).1.drop 16).toArray
+    let upperIndex := fun z : ℕ => candidates.findIdx (fun y => decide (z < y))
+    let inGap (r z : ℕ) : Prop :=
+      if r = 0 then z < X 0
+      else if r % 2 = 1 then X (r / 2) < z ∧ z < Y (r / 2)
+      else Y ((r - 1) / 2) < z ∧ z < X (r / 2)
+    have gaps : ∀ base ∈ (q 3).1, ∀ e : Fin 9,
+        let z := base ^ (e.val + 2)
+        upperIndex z < 200 ∧ inGap (upperIndex z) z := by
+      decide +kernel
+    let e : Fin 9 := ⟨j - 2, by omega⟩
+    have he : e.val + 2 = j := by dsimp [e]; omega
+    have h := (gaps u hu e).2
+    rw [he] at h
+    dsimp only [inGap] at h
+    split_ifs at h with rzero rodd
+    · exact avoids_candidate_gap pair_order (Or.inl h) k
+    · exact avoids_candidate_gap pair_order (Or.inr ⟨upperIndex (u ^ j) / 2, Or.inl h⟩) k
+    · have hr : upperIndex (u ^ j) / 2 = (upperIndex (u ^ j) - 1) / 2 + 1 := by omega
+      exact avoids_candidate_gap pair_order (Or.inr ⟨(upperIndex (u ^ j) - 1) / 2,
+        Or.inr ⟨h.1, by simpa only [hr] using h.2⟩⟩) k
+
+  have late_gap (e : Fin 9) (side : Bool) {i : ℕ} (hi : 3 ≤ i) :
+      let z := (if side then Y i else X i) ^ (e.val + 2)
+      ∃ j, (X j < z ∧ z < Y j) ∨ (Y j < z ∧ z < X (j + 1)) := by
+    intro z
+    have h := bounded_power_gap_real (fun k => (X k : ℝ)) (fun k => (Y k : ℝ))
       (fun k => (pair_recurrences k).1) (fun k => (pair_recurrences k).2)
       (by exact_mod_cast (show X 0 = 15620 by decide))
       (by exact_mod_cast (show X 1 = 48364 by decide))
       (by exact_mod_cast (show X 2 = 149028 by decide))
       (by exact_mod_cast (show Y 0 = 19556 by decide))
       (by exact_mod_cast (show Y 1 = 61552 by decide))
-      (by exact_mod_cast (show Y 2 = 188140 by decide)) hi
-    rcases real_gap with ⟨⟨a, b⟩, ⟨c, d⟩⟩
-    exact ⟨⟨by exact_mod_cast a, by exact_mod_cast b⟩,
-      ⟨by exact_mod_cast c, by exact_mod_cast d⟩⟩
+      (by exact_mod_cast (show Y 2 = 188140 by decide)) e side hi
+    dsimp only at h
+    have hz : (z : ℝ) = (if side then (Y i : ℝ) else (X i : ℝ)) ^ (e.val + 2) := by
+      change (((if side then Y i else X i) ^ (e.val + 2) : ℕ) : ℝ) = _
+      cases side <;> simp only [Bool.false_eq_true, if_false, if_true, Nat.cast_pow]
+    rw [← hz] at h
+    rcases h with ⟨j, ⟨hlo, hhi⟩ | ⟨hlo, hhi⟩⟩
+    · exact ⟨j, Or.inl ⟨by exact_mod_cast hlo, by exact_mod_cast hhi⟩⟩
+    · exact ⟨j, Or.inr ⟨by exact_mod_cast hlo, by exact_mod_cast hhi⟩⟩
 
-  have avoids_between_pairs {z i : ℕ} (lower : Y i < z) (upper : z < X (i + 1))
-      (k : ℕ) : z ≠ X k ∧ z ≠ Y k := by
-    by_cases hk : k ≤ i
-    · have h := (ymono hk).trans_lt lower
-      exact ⟨((pair_order k).1.trans h).ne', h.ne'⟩
-    · have h := upper.trans_le (xmono (by omega : i + 1 ≤ k))
-      exact ⟨h.ne, (h.trans (pair_order k).1).ne⟩
-
-  have late_cube_gap {i : ℕ} (hi : 3 ≤ i) :
-      (X (3 * i + 17) < X i ^ 3 ∧ X i ^ 3 < Y (3 * i + 17)) ∧
-      (Y (3 * i + 17) < Y i ^ 3 ∧ Y i ^ 3 < X (3 * i + 18)) := by
-    have h := pair_cube_gap_real (fun k => (X k : ℝ)) (fun k => (Y k : ℝ))
-      (fun k => (pair_recurrences k).1) (fun k => (pair_recurrences k).2)
-      (by exact_mod_cast (show X 0 = 15620 by decide))
-      (by exact_mod_cast (show X 1 = 48364 by decide))
-      (by exact_mod_cast (show X 2 = 149028 by decide))
-      (by exact_mod_cast (show Y 0 = 19556 by decide))
-      (by exact_mod_cast (show Y 1 = 61552 by decide))
-      (by exact_mod_cast (show Y 2 = 188140 by decide)) hi
-    rcases h with ⟨⟨a, b⟩, ⟨c, d⟩⟩
-    exact ⟨⟨by exact_mod_cast a, by exact_mod_cast b⟩,
-      ⟨by exact_mod_cast c, by exact_mod_cast d⟩⟩
-
-  have any_previous_square_avoids (k u : ℕ) (hu : u ∈ (q k).1) :
-      u ^ 2 ≠ X k ∧ u ^ 2 ≠ Y k := by
+  have avoid (k : ℕ) (e : Fin 9) (u : ℕ) (hu : u ∈ (q k).1) :
+      u ^ (e.val + 2) ≠ X k ∧ u ^ (e.val + 2) ≠ Y k := by
     rcases early_or_late k u hu with hearly | ⟨i, hi, rfl | rfl⟩
-    · exact early_square_avoids u hearly k
-    · exact avoids_between_pairs (late_square_gap hi).1.1 (late_square_gap hi).1.2 k
-    · exact avoids_between_pairs (late_square_gap hi).2.1 (late_square_gap hi).2.2 k
-  have early_cube_check :
-      ∀ u ∈ (q 3).1, (∀ i : Fin 25, u ^ 3 ≠ X i ∧ u ^ 3 ≠ Y i) ∧ u ^ 3 < X 25 := by
-    decide +kernel
-
-  have early_cube_avoids (u : ℕ) (hu : u ∈ (q 3).1) (k : ℕ) :
-      u ^ 3 ≠ X k ∧ u ^ 3 ≠ Y k := by
-    obtain ⟨hsmall, hlarge⟩ := early_cube_check u hu
-    by_cases hk : k < 25
-    · exact hsmall ⟨k, hk⟩
-    · have hx := hlarge.trans_le (xmono (by omega : 25 ≤ k))
-      exact ⟨hx.ne, (hx.trans (pair_order k).1).ne⟩
-
-  have avoids_inside_pair {z i : ℕ} (hlo : X i < z) (hhi : z < Y i)
-      (k : ℕ) : z ≠ X k ∧ z ≠ Y k := by
-    constructor
-    · by_cases hk : k ≤ i
-      · exact ((xmono hk).trans_lt hlo).ne'
-      · exact (hhi.trans ((pair_order i).2.trans_le (xmono (by omega)))).ne
-    · by_cases hk : i ≤ k
-      · exact (hhi.trans_le (ymono hk)).ne
-      · exact (((pair_order k).2.trans_le (xmono (by omega))).trans hlo).ne'
-
-  have any_previous_cube_avoids (k u : ℕ) (hu : u ∈ (q k).1) :
-      u ^ 3 ≠ X k ∧ u ^ 3 ≠ Y k := by
-    rcases early_or_late k u hu with hearly | ⟨i, hi, rfl | rfl⟩
-    · exact early_cube_avoids u hearly k
-    · exact avoids_inside_pair (late_cube_gap hi).1.1 (late_cube_gap hi).1.2 k
-    · apply avoids_between_pairs (late_cube_gap hi).2.1 _ k
-      simpa [Nat.add_assoc] using (late_cube_gap hi).2.2
-
-  have excludes (j : ℕ) (hj : 2 ≤ j) (avoid : ∀ k u, u ∈ (q k).1 → u ^ j ≠ X k ∧ u ^ j ≠ Y k)
-      (k : ℕ) : (∀ u ∈ (q k).1, u ^ j ≠ X k) ∧ (∀ u ∈ (q k).1 ++ [X k], u ^ j ≠ Y k) := by
-    refine ⟨fun u hu => (avoid k u hu).1, ?_⟩
-    intro u hu
-    rcases List.mem_append.mp hu with hold | hnew
-    · exact (avoid k u hold).2
-    · obtain rfl := List.mem_singleton.mp hnew
-      exact same_pair_power_avoids k j hj
-  intro k
-  exact ⟨excludes 2 le_rfl any_previous_square_avoids k,
-    excludes 3 (by decide) any_previous_cube_avoids k⟩
-
-theorem no_power_from_cases {l : List ℕ} {x : ℕ}
-    (square : ∀ u ∈ l, u ^ 2 ≠ x) (cube : ∀ u ∈ l, u ^ 3 ≠ x)
-    (odd : ¬∃ u ∈ l, ∃ j : ℕ, 5 ≤ j ∧ Odd j ∧ u ^ j = x)
-    (even : ¬∃ u ∈ l, ∃ j : ℕ, 4 ≤ j ∧ Even j ∧ u ^ j = x) :
-    ¬∃ u ∈ l, ∃ j : ℕ, 2 ≤ j ∧ u ^ j = x := by
-  rintro ⟨u, hu, j, hj, hjx⟩
-  rcases eq_or_lt_of_le hj with rfl | hj'
-  · exact square u hu hjx
-  · rcases Nat.even_or_odd j with hev | hod
-    · have hj4 : 4 ≤ j := by
-        obtain ⟨m, hm⟩ := hev
-        omega
-      exact even ⟨u, hu, j, hj4, hev, hjx⟩
-    · rcases eq_or_ne j 3 with rfl | hj3
-      · exact cube u hu hjx
-      · have hj5 : 5 ≤ j := by
-          obtain ⟨m, hm⟩ := hod
-          omega
-        exact odd ⟨u, hu, j, hj5, hod, hjx⟩
+    · exact early_powers_avoid u hearly _ (by omega) (by have := e.isLt; omega) k
+    · exact avoids_candidate_gap pair_order (Or.inr (late_gap e false hi)) k
+    · exact avoids_candidate_gap pair_order (Or.inr (late_gap e true hi)) k
+  intro k e
+  refine ⟨fun u hu => (avoid k e u hu).1, ?_⟩
+  intro u hu
+  rcases List.mem_append.mp hu with hold | hnew
+  · exact (avoid k e u hold).2
+  · obtain rfl := List.mem_singleton.mp hnew
+    exact same_pair_power_avoids k _ (by omega)
 
 end OMA.A126326
 
@@ -536,7 +506,7 @@ namespace OMA.R_oeis_a126326_R1_H2_R1
 
 open OMA.A126326
 
-/-- No newly generated term is an odd power with exponent at least five. -/
+/-- No newly generated term is an odd power with exponent at least eleven. -/
 def H1 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -544,10 +514,10 @@ def H1 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    (¬∃ u ∈ l, ∃ j : ℕ, 5 ≤ j ∧ Odd j ∧ u ^ j = x) ∧
-    (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 5 ≤ j ∧ Odd j ∧ u ^ j = x + h)
+    (¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ u ^ j = x) ∧
+    (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ u ^ j = x + h)
 
-/-- No newly generated term is an even power with exponent at least four. -/
+/-- No newly generated term is an even power with exponent at least twelve. -/
 def H2 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
@@ -555,15 +525,14 @@ def H2 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    (¬∃ u ∈ l, ∃ j : ℕ, 4 ≤ j ∧ Even j ∧ u ^ j = x) ∧
-    (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 4 ≤ j ∧ Even j ∧ u ^ j = x + h)
+    (¬∃ u ∈ l, ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x) ∧
+    (¬∃ u ∈ l ++ [x], ∃ j : ℕ, 12 ≤ j ∧ Even j ∧ u ^ j = x + h)
 
 theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
   intro hodd heven k
   have odd := hodd k
   have even := heven k
-  obtain ⟨square, cube⟩ := exclude_squares_and_cubes k
-  exact ⟨no_power_from_cases square.1 cube.1 odd.1 even.1,
-    no_power_from_cases square.2 cube.2 odd.2 even.2⟩
+  exact ⟨no_power_from_bounded_cases (fun e => (exclude_bounded_powers k e).1) odd.1 even.1,
+    no_power_from_bounded_cases (fun e => (exclude_bounded_powers k e).2) odd.2 even.2⟩
 
 end OMA.R_oeis_a126326_R1_H2_R1

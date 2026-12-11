@@ -131,77 +131,409 @@ private theorem late_neighbors (L : ℕ) :
   have : i ≤ k := hk (Set.mem_iUnion.mpr ⟨⟨j, hlow⟩, h⟩)
   omega
 
-private theorem later_five (j : ℕ) (hj : 2 ≤ j) (T : Finset ℕ)
-    (h : ∀ i ∈ T, j < i ∧ Adjacent (position j) (position i)) : T.card ≤ 5 := by
-  have hn : j-1 ∉ T := by intro hi; have := (h _ hi).1; omega
-  have bound := neighbors_le_six j (insert (j-1) T) (by
-    intro i hi
-    rcases Finset.mem_insert.mp hi with rfl | hi
-    · have h' := adjacent_succ (j-1)
-      rw [show j-1+1 = j by omega] at h'
-      exact adj_symm h'
-    · exact (h _ hi).2)
-  rw [Finset.card_insert_of_notMem hn] at bound
-  omega
+-- Keep the direction test, the ring ordering and the turn classification
+-- local to the geometric argument. The four conclusions below depend only
+-- on the original positions, adjacency, labels and index order.
+set_option maxHeartbeats 3500000 in
+private theorem spiral_bounds :
+    (∀ i (T : Finset ℕ), (∀ j ∈ T, j < i ∧ Adjacent (position j) (position i)) → T.card ≤ 3) ∧
+    (∀ j, 2 ≤ j → ∀ T : Finset ℕ,
+      (∀ i ∈ T, j < i ∧ Adjacent (position j) (position i)) → T.card ≤ 4) ∧
+    (∀ a : ℕ → ℕ, (∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i)) →
+      ∀ q : ℕ, q.Prime → ∀ j, 8 ≤ j → ∀ T : Finset ℕ,
+        (∀ i ∈ T, j < i ∧ (Adjacent (position j) (position i) ∨
+          ∃ l, j < l ∧ l < i ∧ q ∣ a l ∧ Adjacent (position j) (position l) ∧
+            Adjacent (position l) (position i))) → T.card ≤ 9) ∧
+    (∀ a : ℕ → ℕ, (∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i)) →
+      ∀ q : ℕ, q.Prime → ∀ j, 2 ≤ j → ∀ T : Finset ℕ,
+        (∀ i ∈ T, j < i ∧ Adjacent (position j) (position i) ∧ q ∣ a i) → T.card ≤ 2) := by
+  /- Order a cell by its ring radius and then its distance along the ring. -/
+  let spiralKey (p : ℤ × ℤ) : ℤ × ℤ :=
+    let (x,y) := p
+    if 0 < x ∧ -x < y ∧ y < 0 then (x, x+y)
+    else if 0 < x ∧ 0 ≤ y then (x+y, x+2*y)
+    else if x ≤ 0 ∧ 0 < x+y then (y, 2*y-x)
+    else if x < 0 ∧ 0 < y then (-x, -4*x-y)
+    else if x < 0 then (-x-y, -4*x-5*y)
+    else (-y, x-5*y)
 
-/- A radius-two hexagon has nineteen cells. The center and both of its
-predecessors are unavailable as later cells. -/
-set_option maxHeartbeats 1000000 in
-theorem later_sixteen (j : ℕ) (hj : 2 ≤ j) (T : Finset ℕ)
+  let before (p q : ℤ × ℤ) : Prop :=
+    (spiralKey p).1 < (spiralKey q).1 ∨
+      (spiralKey p).1 = (spiralKey q).1 ∧ (spiralKey p).2 < (spiralKey q).2
+
+  have next_before (p : ℤ × ℤ) : before p (nextPosition p.1 p.2) := by
+    obtain ⟨x,y⟩ := p
+    unfold before nextPosition
+    dsimp only
+    split_ifs <;> unfold spiralKey <;> dsimp only <;> split_ifs <;> dsimp only <;> omega
+
+  have earlier {j i : ℕ} (h : j < i) : before (position j) (position i) := by
+    induction i with
+    | zero => omega
+    | succ i ih =>
+      have step : before (position i) (position (i+1)) := next_before (position i)
+      rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ h) with rfl | lt
+      · exact step
+      specialize ih lt
+      unfold before at step ih ⊢
+      omega
+
+  let ray (p : ℤ × ℤ) : ℤ × ℤ := nextPosition p.1 p.2 - p
+
+  let rot (v : ℤ × ℤ) : ℤ × ℤ := (v.1 + v.2, -v.1)
+
+  -- Enumerate lattice directions, independently of the size of the ring.
+  let dirs : Finset (ℤ × ℤ) :=
+    [(1,0), (0,1), (-1,1), (-1,0), (0,-1), (1,-1)].toFinset
+
+  have dir_mem {p q : ℤ × ℤ} : Adjacent p q ↔ q-p ∈ dirs := by
+    simp only [dirs, List.mem_toFinset, List.mem_cons, List.not_mem_nil, or_false,
+      Prod.ext_iff, Prod.fst_sub, Prod.snd_sub]
+    unfold Adjacent
+    omega
+
+  have direction_cases :
+      ∀ d ∈ dirs, ∀ v ∈ dirs, v = d ∨ v = rot d ∨ v = rot (rot d) ∨
+        v = -d ∨ v = -rot d ∨ v = -rot (rot d) := by unfold dirs rot; decide +kernel
+
+  -- Both intermediate clockwise directions from the outgoing spiral step
+  -- lead to larger keys, so neither cell can be an earlier neighbor.
+  have ahead (p : ℤ × ℤ) :
+      let d := ray p
+      ¬ before (p+rot d) p ∧ ¬ before (p+rot (rot d)) p := by
+    obtain ⟨x,y⟩ := p
+    unfold before ray rot nextPosition
+    dsimp only
+    constructor <;> split_ifs <;> unfold spiralKey <;>
+      dsimp only [Prod.fst_sub, Prod.snd_sub, Prod.fst_add, Prod.snd_add] <;>
+      split_ifs <;> dsimp only <;> omega
+
+  have earlier_three (i : ℕ) (T : Finset ℕ)
+      (h : ∀ j ∈ T, j < i ∧ Adjacent (position j) (position i)) : T.card ≤ 3 := by
+    let d := ray (position i)
+    let A := [-d, -rot d, -rot (rot d)]
+    have hd : d ∈ dirs := dir_mem.mp (adjacent_succ i)
+    have fwd := ahead (position i)
+    have sub : T.image (fun j => position j - position i) ⊆ A.toFinset := by
+      intro x hx
+      obtain ⟨j,hj,rfl⟩ := Finset.mem_image.mp hx
+      obtain ⟨lt,e⟩ := h j hj
+      have fst : position j - position i ≠ d := by
+        intro he
+        change position j - position i = position (i+1) - position i at he
+        have := position_injective (sub_left_inj.mp he)
+        omega
+      have ex (v : ℤ × ℤ) (hv : ¬ before (position i + v) (position i)) :
+          position j - position i ≠ v := by
+        intro he
+        apply hv
+        rw [add_comm, ← sub_eq_iff_eq_add.mp he]
+        exact earlier lt
+      have hh := direction_cases _ hd _ (dir_mem.mp (adj_symm e))
+      simpa [A] using ((hh.resolve_left fst).resolve_left (ex _ fwd.1)).resolve_left (ex _ fwd.2)
+    rw [← Finset.card_image_of_injective T (show Function.Injective
+      (fun j => position j - position i) from offset_inj i)]
+    exact (Finset.card_le_card sub).trans (List.toFinset_card_le _)
+
+  -- The two counterclockwise directions always have smaller spiral keys.
+  have blocked (p : ℤ × ℤ) (hp : before (1,0) p) :
+      let d := ray p
+      ¬ before p (p-rot d) ∧ ¬ before p (p-rot (rot d)) := by
+    obtain ⟨x,y⟩ := p
+    unfold before at hp ⊢
+    rw [show spiralKey (1,0) = (1,1) by unfold spiralKey; decide] at hp
+    unfold spiralKey at hp
+    dsimp only at hp
+    unfold ray rot nextPosition
+    dsimp only
+    split_ifs at hp <;> dsimp only at hp <;> constructor <;>
+      split_ifs <;> unfold spiralKey <;>
+      dsimp only [Prod.fst_sub, Prod.snd_sub] <;> split_ifs <;> dsimp only <;> omega
+
+  have later_block {j i : ℕ} (hj : 2 ≤ j) (hi : j < i)
+      (e : Adjacent (position j) (position i)) :
+      let d := ray (position j)
+      position i - position j = d ∨ position i - position j = rot d ∨
+        position i - position j = rot (rot d) ∨ position i - position j = -d := by
+    have hd : ray (position j) ∈ dirs := dir_mem.mp (adjacent_succ j)
+    have ex (v : ℤ × ℤ) (h : ¬ before (position j) (position j - v)) :
+        position i - position j ≠ -v := by
+      intro he
+      apply h
+      rw [show position j - v = position i by rw [sub_eq_iff_eq_add.mp he]; abel]
+      exact earlier hi
+    have ban := blocked (position j) (earlier (j := 1) hj)
+    exact (direction_cases _ hd _ (dir_mem.mp e)).imp_right fun h => h.imp_right fun h =>
+      h.imp_right fun h => h.resolve_right (not_or.mpr ⟨ex _ ban.1, ex _ ban.2⟩)
+
+  have later_four (j : ℕ) (hj : 2 ≤ j) (T : Finset ℕ)
+      (h : ∀ i ∈ T, j < i ∧ Adjacent (position j) (position i)) : T.card ≤ 4 := by
+    let d := ray (position j)
+    let A := [d, rot d, rot (rot d), -d]
+    have sub : T.image (fun i => position i - position j) ⊆ A.toFinset := by
+      intro x hx
+      obtain ⟨i,hi,rfl⟩ := Finset.mem_image.mp hx
+      simpa [A,d] using later_block hj (h i hi).1 (h i hi).2
+    rw [← Finset.card_image_of_injective T (show Function.Injective
+      (fun i => position i - position j) from offset_inj j)]
+    exact (Finset.card_le_card sub).trans (List.toFinset_card_le _)
+
+  -- At a corner, the next cell starts a straight run, while the cell opposite
+  -- the spiral direction is itself approached along the preceding side.
+  let corner (p : ℤ × ℤ) : Prop :=
+    let (x,y) := p
+    if 0 < x ∧ -x < y ∧ y < 0 then x+y = 1
+    else if 0 < x ∧ 0 ≤ y then y = 0
+    else if x ≤ 0 ∧ 0 < x+y then x = 0
+    else if x < 0 ∧ 0 < y then x+y = 0
+    else if x < 0 then y = 0
+    else x = 0
+
+  let stepPos (p : ℤ × ℤ) := nextPosition p.1 p.2
+
+  have corner_props (p : ℤ × ℤ) (hp : before (2,-1) p) :
+      let d := ray p
+      (¬ corner p → stepPos (p-d) = p) ∧
+      (corner p → ray (p+d) = d ∧ stepPos (p-d-rot d) = p-d) := by
+    obtain ⟨x,y⟩ := p
+    unfold before at hp
+    rw [show spiralKey (2,-1) = (2,1) by unfold spiralKey; decide] at hp
+    unfold spiralKey at hp
+    unfold corner ray stepPos rot nextPosition
+    dsimp only [Prod.fst_sub, Prod.snd_sub, Prod.fst_add, Prod.snd_add] at hp ⊢
+    split_ifs at hp <;> dsimp only at hp <;>
+      refine ⟨fun h => ?_, fun h => ⟨?_, ?_⟩⟩ <;>
+      split_ifs at h ⊢ <;>
+      simp only [Prod.ext_iff, Prod.fst_sub, Prod.snd_sub, Prod.fst_add, Prod.snd_add] at hp h ⊢ <;>
+      omega
+
+  have rot_three (d : ℤ × ℤ) : rot (rot (rot d)) = -d := by
+    ext <;> simp [rot]
+
+  have rot_neg (d : ℤ × ℤ) : rot (-d) = -rot d := by
+    ext <;> simp [rot]
+    ring
+
+  -- Outside the first layer, just three second steps remain.
+  have outer_steps {p q r : ℤ × ℤ} (h : Adjacent p q) (e : Adjacent q r)
+      (ne : r ≠ p) (far : ¬Adjacent p r) :
+      let v := q-p
+      r-p = v+v ∨ r-p = v+rot v ∨ r-p = v-rot (rot v) := by
+    have all : ∀ v ∈ dirs, ∀ w ∈ dirs, v+w ≠ 0 → v+w ∉ dirs →
+        v+w = v+v ∨ v+w = v+rot v ∨ v+w = v-rot (rot v) := by unfold dirs rot; decide +kernel
+    have hs := all _ (dir_mem.mp h) _ (dir_mem.mp e)
+    rw [show q-p+(r-q) = r-p by abel] at hs
+    exact hs (sub_ne_zero.mpr ne) (fun d => far (dir_mem.mpr d))
+
+  have cross_adj {x y z : ℤ × ℤ} (h : Adjacent x y)
+      (e : z - x = rot (y - x)) : Adjacent y z := by
+    unfold Adjacent at h ⊢
+    unfold rot at e
+    simp only [Prod.ext_iff, Prod.fst_sub, Prod.snd_sub] at e ⊢
+    omega
+
+  have forward_ban {d : ℤ × ℤ} (hd : d ≠ 0) :
+      ¬ (-rot (rot d) = d ∨ -rot (rot d) = rot d ∨
+        -rot (rot d) = rot (rot d) ∨ -rot (rot d) = -d) := by
+    unfold rot
+    simp only [ne_eq, Prod.ext_iff, Prod.fst_neg, Prod.snd_neg, Prod.fst_zero, Prod.snd_zero] at hd ⊢
+    omega
+
+  -- No two consecutive directions around p can carry a multiple of q.
+  have ban_consecutive {a : ℕ → ℕ} (hgreedy : ∀ i, 0 < i →
+      IsLeast {v : ℕ | Eligible a i v} (a i)) {q : ℕ} (hq : q.Prime) (p : ℤ × ℤ) :
+      let mid := fun z => ∃ k, Adjacent p (position k) ∧ q ∣ a k ∧ position k - p = z
+      ∀ z, mid z → ¬ mid (rot z) := by
+    intro mid z hz
+    obtain ⟨k,hk,hqk,rfl⟩ := hz
+    rintro ⟨l,_,hql,he⟩
+    have e := cross_adj hk he
+    rcases lt_trichotomy k l with hkl | rfl | hlk
+    · exact (Nat.Prime.not_coprime_iff_dvd.mpr ⟨q,hq,hql,hqk⟩)
+        ((hgreedy l (by omega)).1.2.2 k hkl e)
+    · unfold Adjacent at e
+      omega
+    · exact (Nat.Prime.not_coprime_iff_dvd.mpr ⟨q,hq,hqk,hql⟩)
+        ((hgreedy k (by omega)).1.2.2 l hlk (adj_symm e))
+
+  have not_back {j i : ℕ} (h : j < i) (e : stepPos (position i) = position j) : False := by
+    have he : position (i+1) = position j := e
+    have := position_injective he
+    omega
+
+  /- Intermediate cells all carry q, so no two consecutive directions can
+  both be used as first steps of two-edge paths. Away from a corner there
+  are three direct neighbors and at most two triples of outer cells. At a
+  corner the direct count rises to four but one of the triples loses a cell. -/
+  have later_nine {a : ℕ → ℕ} (hgreedy : ∀ i, 0 < i →
+      IsLeast {v : ℕ | Eligible a i v} (a i)) {q : ℕ} (hq : q.Prime)
+      (j : ℕ) (hj : 8 ≤ j) (T : Finset ℕ)
+      (h : ∀ i ∈ T, j < i ∧ (Adjacent (position j) (position i) ∨
+        ∃ l, j < l ∧ l < i ∧ q ∣ a l ∧ Adjacent (position j) (position l) ∧
+          Adjacent (position l) (position i))) : T.card ≤ 9 := by
+    classical
+    let p := position j
+    let d := ray p
+    let u := rot d
+    let v := rot u
+    have turns := corner_props p (earlier (j := 7) hj)
+    have rev {i : ℕ} (hi : j < i) (he : position i - p = -d) : corner p := by
+      by_contra hn
+      apply not_back hi
+      rw [show position i = p-d by rw [sub_eq_iff_eq_add.mp he]; abel]
+      exact turns.1 hn
+    let mid := fun z => ∃ k, Adjacent p (position k) ∧ q ∣ a k ∧ position k - p = z
+    have ban := ban_consecutive hgreedy hq p
+    dsimp only at ban
+    let A := if corner p then [d,u,v,-d] else [d,u,v]
+    let B := if mid u then [u+u,u+v,u+d] else
+      if corner p then [d+d,d+u] else [d+d,d+u,d-v]
+    let C := if mid v then [v+v,v-d,v+u] else [-d-d,v-d]
+    have size : (A ++ B ++ C).length ≤ 9 := by
+      by_cases h₁ : mid u
+      · have h₂ : ¬ mid v := ban u h₁
+        by_cases hc : corner p <;> simp [A,B,C,hc,h₁,h₂]
+      · by_cases hc : corner p <;> by_cases h₂ : mid v <;> simp [A,B,C,hc,h₁,h₂]
+    rw [← Finset.card_image_of_injective T (show Function.Injective
+      (fun i => position i - p) from offset_inj j)]
+    apply le_trans _ (le_trans (List.toFinset_card_le (A ++ B ++ C)) size)
+    apply Finset.card_le_card
+    intro z hz
+    obtain ⟨i,hi,rfl⟩ := Finset.mem_image.mp hz
+    simp only [List.mem_toFinset, List.mem_append]
+    obtain ⟨hji,he⟩ := h i hi
+    by_cases e : Adjacent p (position i)
+    · left; left
+      have he : position i - p = d ∨ position i - p = u ∨ position i - p = v ∨
+          position i - p = -d := later_block (by omega) hji e
+      by_cases hc : corner p
+      · simpa [A,hc] using he
+      · simp [A,hc]
+        exact he.imp_right fun h => h.imp_right fun h => h.resolve_right fun h => hc (rev hji h)
+    obtain ⟨l,hjl,hli,hql,h₁,h₂⟩ := he.resolve_left e
+    change Adjacent p (position l) at h₁
+    have ne : position i ≠ p := fun h => hji.ne' (position_injective h)
+    have out := outer_steps h₁ h₂ ne e
+    dsimp only at out
+    have hm : mid (position l - p) := ⟨l,h₁,hql,rfl⟩
+    have hl : position l - p = d ∨ position l - p = u ∨ position l - p = v ∨
+        position l - p = -d := later_block (by omega) hjl h₁
+    rcases hl with h | h | h | h <;> rw [h] at hm out
+    · left; right
+      have hu : ¬ mid u := ban d hm
+      by_cases hc : corner p
+      · have hind : position i - p ≠ d-v := by
+          intro he
+          have hd : d ≠ 0 := by
+            change position (j+1) - position j ≠ 0
+            exact sub_ne_zero.mpr fun h => by have := position_injective h; omega
+          have eq : position l = p+d := by rw [sub_eq_iff_eq_add.mp h, add_comm]
+          have hn : ray (position l) = d := by rw [eq]; exact (turns.2 hc).1
+          have step := later_block (by omega) hli h₂
+          dsimp only at step
+          have hdir : position i - position l = -v := by
+            rw [eq, sub_eq_iff_eq_add.mp he]
+            abel
+          rw [hn,hdir] at step
+          exact forward_ban hd step
+        simpa [B,hu,hc,u] using out.imp_right (fun k => k.resolve_right hind)
+      · simpa [B,hu,hc,v,u] using out
+    · left; right
+      simpa [B,hm,v,u,rot_three,sub_neg_eq_add] using out
+    · right
+      simpa [C,hm,v,u,rot_three,rot_neg,sub_eq_add_neg] using out
+    · right
+      have hc := rev hjl h
+      have hv : ¬ mid v := by
+        intro hv
+        apply ban v hv
+        simpa [v,u,rot_three] using hm
+      have hind : position i - p ≠ -d + rot (-d) := by
+        intro he
+        apply not_back hli
+        have ei : position i = p-d-rot d := by
+          rw [sub_eq_iff_eq_add.mp he,rot_neg]
+          abel
+        have el : position l = p-d := by rw [sub_eq_iff_eq_add.mp h]; abel
+        rw [ei,el]
+        exact (turns.2 hc).2
+      simpa [C,hv,v,u,rot_neg,sub_eq_add_neg,add_comm] using
+        out.imp_right (fun k => k.resolve_left hind)
+
+  -- Adjacent cells have coprime labels. Among four consecutive later directions,
+  -- the multiples of one prime therefore occupy at most two of them.
+  have later_two {a : ℕ → ℕ} (hgreedy : ∀ i, 0 < i →
+      IsLeast {v : ℕ | Eligible a i v} (a i)) {q : ℕ} (hq : q.Prime)
+      (j : ℕ) (hj : 2 ≤ j) (T : Finset ℕ)
+      (h : ∀ i ∈ T, j < i ∧ Adjacent (position j) (position i) ∧ q ∣ a i) : T.card ≤ 2 := by
+    classical
+    let p := position j
+    let d := ray p
+    let u := rot d
+    let v := rot u
+    let mid := fun z => ∃ k, Adjacent p (position k) ∧ q ∣ a k ∧ position k - p = z
+    have ban := ban_consecutive hgreedy hq p
+    dsimp only at ban
+    let A := [if mid d then d else u, if mid v then v else -d]
+    have sub : T.image (fun i => position i - p) ⊆ A.toFinset := by
+      intro x hx
+      obtain ⟨i,hi,rfl⟩ := Finset.mem_image.mp hx
+      obtain ⟨hji,he,hd⟩ := h i hi
+      have hm : mid (position i - p) := ⟨i,he,hd,rfl⟩
+      have hl : position i - p = d ∨ position i - p = u ∨ position i - p = v ∨
+          position i - p = -d := later_block hj hji he
+      simp only [A, List.mem_toFinset, List.mem_cons, List.not_mem_nil, or_false]
+      rcases hl with h | h | h | h <;> rw [h] at hm ⊢
+      · exact Or.inl (if_pos hm).symm
+      · exact Or.inl (if_neg (fun hd => ban d hd hm)).symm
+      · exact Or.inr (if_pos hm).symm
+      · exact Or.inr (if_neg (fun hv => ban v hv (by simpa [v,u,rot_three] using hm))).symm
+    rw [← Finset.card_image_of_injective T (show Function.Injective
+      (fun i => position i - p) from offset_inj j)]
+    exact (Finset.card_le_card sub).trans (List.toFinset_card_le _)
+  exact ⟨earlier_three, later_four, fun _ hg _ hq => later_nine hg hq,
+    fun _ hg _ hq => later_two hg hq⟩
+
+theorem earlier_three (i : ℕ) (T : Finset ℕ)
+    (h : ∀ j ∈ T, j < i ∧ Adjacent (position j) (position i)) : T.card ≤ 3 :=
+  spiral_bounds.1 i T h
+
+private theorem later_four (j : ℕ) (hj : 2 ≤ j) (T : Finset ℕ)
+    (h : ∀ i ∈ T, j < i ∧ Adjacent (position j) (position i)) : T.card ≤ 4 :=
+  spiral_bounds.2.1 j hj T h
+
+theorem later_nine {a : ℕ → ℕ} (hgreedy : ∀ i, 0 < i →
+    IsLeast {v : ℕ | Eligible a i v} (a i)) {q : ℕ} (hq : q.Prime)
+    (j : ℕ) (hj : 8 ≤ j) (T : Finset ℕ)
     (h : ∀ i ∈ T, j < i ∧ (Adjacent (position j) (position i) ∨
-      ∃ l, Adjacent (position j) (position l) ∧ Adjacent (position l) (position i))) :
-    T.card ≤ 16 := by
-  let D : List (ℤ × ℤ) := [(-2,0),(-2,1),(-2,2),(-1,-1),(-1,0),(-1,1),(-1,2),
-    (0,-2),(0,-1),(0,0),(0,1),(0,2),(1,-2),(1,-1),(1,0),(1,1),(2,-2),(2,-1),(2,0)]
-  have he : D.toFinset.card = 19 := by decide
-  have mem (x y : ℤ) (h₁ : -2 ≤ x ∧ x ≤ 2) (h₂ : -2 ≤ y ∧ y ≤ 2)
-      (h₃ : -2 ≤ x+y ∧ x+y ≤ 2) : (x,y) ∈ D.toFinset := by
-    obtain ⟨_, _⟩ := h₁
-    obtain ⟨_, _⟩ := h₂
-    interval_cases x <;> interval_cases y <;> first | decide | omega
-  have a1 := adjacent_succ (j-1)
-  have a2 := adjacent_succ (j-2)
-  rw [show j-1+1 = j by omega] at a1
-  rw [show j-2+1 = j-1 by omega] at a2
-  have bound : (insert j (insert (j-1) (insert (j-2) T))).card ≤ 19 := by
-    rw [← he]
-    refine Finset.card_le_card_of_injOn _ ?_ (offset_inj j).injOn
-    intro i hi
-    change ((position i).1 - (position j).1, (position i).2 - (position j).2) ∈ D.toFinset
-    change i ∈ insert j (insert (j-1) (insert (j-2) T)) at hi
-    simp only [Finset.mem_insert] at hi
-    rcases hi with rfl | rfl | rfl | hi
-    · apply mem <;> omega
-    · unfold Adjacent at a1; apply mem <;> omega
-    · unfold Adjacent at a1 a2; apply mem <;> omega
-    · rcases (h _ hi).2 with h' | ⟨l, h', h''⟩
-      · unfold Adjacent at h'; apply mem <;> omega
-      · unfold Adjacent at h' h''; apply mem <;> omega
-  have n0 : j ∉ T := fun hi => (lt_irrefl _ (h _ hi).1)
-  have n1 : j-1 ∉ T := by intro hi; have := (h _ hi).1; omega
-  have n2 : j-2 ∉ T := by intro hi; have := (h _ hi).1; omega
-  rw [Finset.card_insert_of_notMem (by simp [n0]; omega),
-    Finset.card_insert_of_notMem (by simp [n1]; omega), Finset.card_insert_of_notMem n2] at bound
-  omega
+      ∃ l, j < l ∧ l < i ∧ q ∣ a l ∧ Adjacent (position j) (position l) ∧
+        Adjacent (position l) (position i))) : T.card ≤ 9 :=
+  spiral_bounds.2.2.1 a hgreedy q hq j hj T h
+
+private theorem later_two {a : ℕ → ℕ} (hgreedy : ∀ i, 0 < i →
+    IsLeast {v : ℕ | Eligible a i v} (a i)) {q : ℕ} (hq : q.Prime)
+    (j : ℕ) (hj : 2 ≤ j) (T : Finset ℕ)
+    (h : ∀ i ∈ T, j < i ∧ Adjacent (position j) (position i) ∧ q ∣ a i) : T.card ≤ 2 :=
+  spiral_bounds.2.2.2 a hgreedy q hq j hj T h
 
 open Finset
 
 /-- Count sites reached from a family of earlier labels, ignoring an initial
 segment and bounding the number reached from each individual label. -/
-private theorem count_covered {tag : ℕ → Prop} [DecidablePred tag] {d : ℕ}
+private theorem count_covered (J : ℕ) {tag : ℕ → Prop} [DecidablePred tag] {d : ℕ}
     (test : ℕ → Prop) [DecidablePred test]
     (R : ℕ → ℕ → Prop)
-    (degree : ∀ j, 2 ≤ j → ∀ T : Finset ℕ, (∀ i ∈ T, j < i ∧ R j i) → T.card ≤ d)
-    (cover : ∃ K : ℕ, ∀ i, K ≤ i → test i → ∃ j, 2 ≤ j ∧ j < i ∧ tag j ∧ R j i) :
+    (degree : ∀ j, J ≤ j → ∀ T : Finset ℕ, (∀ i ∈ T, j < i ∧ R j i) → T.card ≤ d)
+    (cover : ∃ K : ℕ, ∀ i, K ≤ i → test i → ∃ j, J ≤ j ∧ j < i ∧ tag j ∧ R j i) :
     ∃ C : ℕ, ∀ N : ℕ, ((range N).filter test).card ≤
       C + d * ((range N).filter tag).card := by
   classical
   obtain ⟨C, hC⟩ := cover
   refine ⟨C, fun N => ?_⟩
   let V := (range N).filter tag
-  let F := fun j => (range N).filter (fun i => 2 ≤ j ∧ j < i ∧ R j i)
+  let F := fun j => (range N).filter (fun i => J ≤ j ∧ j < i ∧ R j i)
   have size (j : ℕ) : (F j).card ≤ d := by
-    by_cases hj : 2 ≤ j
+    by_cases hj : J ≤ j
     · exact degree j hj _ (fun i h => (mem_filter.mp h).2.2)
     · simp [F, hj]
   have sub : (range N).filter test ⊆ range C ∪ V.biUnion F := by
@@ -267,10 +599,10 @@ theorem cover_except {a : ℕ → ℕ} (hzero : a 0 = 1)
     (hgreedy : ∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i))
     {s : Finset ℕ} {q : ℕ} (hs : ∀ p ∈ s, Nat.Prime p) (hq : Nat.Prime q)
     (bad : ¬ ∀ B : ℕ, ∃ i, B ≤ a i ∧ ∀ p ∈ insert q s, p ∣ a i) :
-    (∃ K : ℕ, ∀ i, K ≤ i → ∃ j, 2 ≤ j ∧ j < i ∧ (∃ p ∈ s, p ∣ a j) ∧
-      (Adjacent (position j) (position i) ∨ ∃ l, Adjacent (position j) (position l) ∧
+    (∃ K : ℕ, ∀ i, K ≤ i → ∃ j, 8 ≤ j ∧ j < i ∧ (∃ p ∈ s, p ∣ a j) ∧
+      (Adjacent (position j) (position i) ∨ ∃ l, j < l ∧ l < i ∧ q ∣ a l ∧ Adjacent (position j) (position l) ∧
         Adjacent (position l) (position i))) ∧
-    ∃ C : ℕ, ∀ N : ℕ, N ≤ C + 16 * ((range N).filter (fun i => ∃ p ∈ s, p ∣ a i)).card := by
+    ∃ C : ℕ, ∀ N : ℕ, N ≤ C + 9 * ((range N).filter (fun i => ∃ p ∈ s, p ∣ a i)).card := by
   have primes : ∀ r ∈ insert q s, Nat.Prime r := by simpa [hq] using hs
   obtain ⟨L, hL⟩ := blockers hzero hgreedy primes (by simp) bad
   have step (i : ℕ) (hi : L ≤ i) :
@@ -280,21 +612,21 @@ theorem cover_except {a : ℕ → ℕ} (hzero : a 0 = 1)
     rcases mem_insert.mp hr with rfl | hr
     · exact Or.inr hd
     · exact Or.inl ⟨r, hr, hd⟩
-  obtain ⟨L',hL'⟩ := late_neighbors 2
-  obtain ⟨M,hM⟩ := late_neighbors (max 2 (max L L'))
+  obtain ⟨L',hL'⟩ := late_neighbors 8
+  obtain ⟨M,hM⟩ := late_neighbors (max 8 (max L L'))
   have cover (i : ℕ) (hi : max M L ≤ i) :
-      ∃ j, 2 ≤ j ∧ j < i ∧ (∃ p ∈ s, p ∣ a j) ∧ (Adjacent (position j) (position i) ∨
-        ∃ l, Adjacent (position j) (position l) ∧ Adjacent (position l) (position i)) := by
+      ∃ j, 8 ≤ j ∧ j < i ∧ (∃ p ∈ s, p ∣ a j) ∧ (Adjacent (position j) (position i) ∨
+        ∃ l, j < l ∧ l < i ∧ q ∣ a l ∧ Adjacent (position j) (position l) ∧ Adjacent (position l) (position i)) := by
     obtain ⟨l,hl,e,h⟩ := step i (by omega)
     have hlarge := hM i (by omega) l e
     rcases h with h | h
     · exact ⟨l,by omega,hl,h,Or.inl e⟩
     obtain ⟨j,hj,f,hd⟩ := step l (by omega)
-    refine ⟨j,hL' l (by omega) j f,hj.trans hl,?_,Or.inr ⟨l,f,e⟩⟩
+    refine ⟨j,hL' l (by omega) j f,hj.trans hl,?_,Or.inr ⟨l,hj,hl,h,f,e⟩⟩
     exact hd.resolve_right fun hdq => (Nat.Prime.not_coprime_iff_dvd.mpr ⟨q,hq,h,hdq⟩)
       ((hgreedy l (by omega)).1.2.2 j hj f)
   refine ⟨⟨_,cover⟩, ?_⟩
-  have count := count_covered (tag := fun j => ∃ p ∈ s, p ∣ a j) (fun _ => True) _ later_sixteen
+  have count := count_covered 8 (tag := fun j => ∃ p ∈ s, p ∣ a j) (fun _ => True) _ (later_nine hgreedy hq)
     ⟨_,fun i hi _ => cover i hi⟩
   simpa using count
 
@@ -305,10 +637,10 @@ theorem pair_failure {a : ℕ → ℕ} (hzero : a 0 = 1)
     (hgreedy : ∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i))
     {p q : ℕ} (hp : Nat.Prime p) (hq : Nat.Prime q)
     (bad : ¬ ∀ B : ℕ, ∃ i, B ≤ a i ∧ p ∣ a i ∧ q ∣ a i) :
-    (∃ K : ℕ, ∀ i, K ≤ i → ∃ j, 2 ≤ j ∧ j < i ∧ p ∣ a j ∧
-      (Adjacent (position j) (position i) ∨ ∃ l, Adjacent (position j) (position l) ∧
+    (∃ K : ℕ, ∀ i, K ≤ i → ∃ j, 8 ≤ j ∧ j < i ∧ p ∣ a j ∧
+      (Adjacent (position j) (position i) ∨ ∃ l, j < l ∧ l < i ∧ q ∣ a l ∧ Adjacent (position j) (position l) ∧
         Adjacent (position l) (position i))) ∧
-    ∃ C : ℕ, ∀ N : ℕ, N ≤ C + 16 * ((range N).filter (fun i => p ∣ a i)).card := by
+    ∃ C : ℕ, ∀ N : ℕ, N ≤ C + 9 * ((range N).filter (fun i => p ∣ a i)).card := by
   have fail : ¬ ∀ B : ℕ, ∃ i, B ≤ a i ∧ ∀ r ∈ insert q ({p} : Finset ℕ), r ∣ a i := by
     intro alt
     apply bad
@@ -321,19 +653,26 @@ theorem pair_failure {a : ℕ → ℕ} (hzero : a 0 = 1)
 one of its primes must have that missing prime on an earlier neighbor. -/
 theorem extension_failure {a : ℕ → ℕ} (hzero : a 0 = 1)
     (hgreedy : ∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i))
-    {s : Finset ℕ} (hs : ∀ p ∈ s, Nat.Prime p)
+    {s : Finset ℕ} (hs : ∀ p ∈ s, Nat.Prime p) (hsize : 2 ≤ s.card)
     (bad : ¬ ∀ B : ℕ, ∃ i, B ≤ a i ∧ ∀ p ∈ s, p ∣ a i) :
     ∀ p ∈ s, ∃ C : ℕ, ∀ N : ℕ,
       ((range N).filter (fun i => ∀ q ∈ s.erase p, q ∣ a i)).card ≤
-      C + 5 * ((range N).filter (fun i => p ∣ a i)).card := by
+      C + 2 * ((range N).filter (fun i => p ∣ a i)).card := by
   intro p hp
   obtain ⟨L,hL⟩ := blockers hzero hgreedy hs ⟨p,hp⟩ bad
   obtain ⟨M,hM⟩ := late_neighbors 2
-  apply count_covered (tag := fun i => p ∣ a i) _ _ later_five
+  obtain ⟨r, hr⟩ : (s.erase p).Nonempty := by
+    rw [Finset.nonempty_iff_ne_empty]
+    intro he
+    have := Finset.card_erase_of_mem hp
+    rw [he,Finset.card_empty] at this
+    omega
+  apply count_covered 2 (tag := fun i => p ∣ a i) _ _
+    (later_two hgreedy (hs r (mem_of_mem_erase hr)))
   refine ⟨max M L, ?_⟩
   intro i hi ht
   obtain ⟨j,hj,e,q,hq,hd⟩ := hL i (by omega)
-  refine ⟨j,hM i (by omega) j e,hj,?_,e⟩
+  refine ⟨j,hM i (by omega) j e,hj,?_,e,ht r hr⟩
   by_cases eq : q = p
   · exact eq ▸ hd
   exact ((Nat.Prime.not_coprime_iff_dvd.mpr
@@ -512,10 +851,10 @@ theorem greedy_bound (C : ℕ) :
       (∀ j < n, Adjacent (position j) (position n) → j ∈ S) →
       (∀ j ∈ S, 0 < a j ∧ a j ≤ C * N ^ 2) →
       let D := ∏ j ∈ S, a j
-      (a n : ℝ) ≤ 2 * (N : ℝ) * ((D : ℝ) / D.totient) ∧
+      (a n : ℝ) ≤ (101/100) * (N : ℝ) * ((D : ℝ) / D.totient) ∧
         (D : ℝ) / D.totient ≤ N := by
   obtain ⟨B, hB⟩ := omega_bound
-  refine ⟨B * (C + 1) ^ 6 + 1, ?_⟩
+  refine ⟨100^24 * B * (C + 1) ^ 6 + 1, ?_⟩
   intro N hN a n hn hleast S hs hadj ha D
   have hn₁ : 1 ≤ N := by omega
   have hD : 0 < D := prod_pos (fun j hj => (ha j hj).1)
@@ -530,17 +869,19 @@ theorem greedy_bound (C : ℕ) :
       _ = ((C + 1) * N ^ 2) ^ S.card := prod_const _
       _ ≤ ((C + 1) * N ^ 2) ^ 6 := Nat.pow_le_pow_right hbig hs
       _ = _ := by rw [mul_pow, ← pow_mul]
-  have hω : 2 ^ D.primeFactors.card ≤ N := by
+  have hω : 100 * 2 ^ D.primeFactors.card ≤ N := by
     apply (Nat.pow_le_pow_iff_left (by decide : 24 ≠ 0)).mp
     calc
-      _ ≤ B * D := hB _ hD
-      _ ≤ B * ((C + 1) ^ 6 * N ^ 12) := Nat.mul_le_mul_left _ hD'
-      _ = B * (C + 1) ^ 6 * N ^ 12 := (mul_assoc _ _ _).symm
+      _ = 100^24 * (2 ^ D.primeFactors.card)^24 := mul_pow _ _ _
+      _ ≤ 100^24 * (B * D) := Nat.mul_le_mul_left _ (hB _ hD)
+      _ ≤ 100^24 * (B * ((C + 1) ^ 6 * N ^ 12)) :=
+        Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ hD')
+      _ = 100^24 * B * (C + 1) ^ 6 * N ^ 12 := by simp only [mul_assoc]
       _ ≤ N * N ^ 12 := Nat.mul_le_mul_right _ (by omega)
       _ = N ^ 13 := by rw [pow_succ' N 12]
       _ ≤ N ^ 24 := Nat.pow_le_pow_right hn₁ (by decide)
-  have he : (2 : ℝ) ^ D.primeFactors.card ≤ N := by exact_mod_cast hω
-  refine ⟨?_, (ratio_le_pow D hD).trans he⟩
+  have he : 100 * (2 : ℝ) ^ D.primeFactors.card ≤ N := by exact_mod_cast hω
+  refine ⟨?_, (ratio_le_pow D hD).trans (by linarith)⟩
   obtain ⟨x, hx, hc⟩ := coprime_supply D N hD
   have hu : ((range n).image a).card < ((Icc 1 x).filter (Nat.Coprime D)).card :=
     (card_image_le.trans (card_range n).le).trans_lt (hn.trans_le hc)
@@ -555,21 +896,75 @@ theorem greedy_bound (C : ℕ) :
   exact (hu'.trans hx).trans (mul_le_mul_of_nonneg_right (by linarith) (by positivity))
 
 
-/-- Supermultiplicativity of the totient bounds the ratio of a product
-without any coprimality assumption between neighbors. -/
-private theorem ratio_prod_le (a : ℕ → ℕ) (ha : ∀ j, 0 < a j) (S : Finset ℕ) :
+private noncomputable def charge (p : ℕ) := (p:ℝ) / ((p-1:ℕ):ℝ)
+private noncomputable def cost (n : ℕ) := ∏ p ∈ n.primeFactors with 240 < p, charge p
+
+private theorem charge_one (p : ℕ) (hp : p.Prime) : 1 ≤ charge p := by
+  have pm : 0 < p - 1 := by have := hp.one_lt; omega
+  apply (le_div_iff₀ (by exact_mod_cast pm : (0:ℝ) < ((p-1:ℕ):ℝ))).mpr
+  rw [one_mul]
+  exact_mod_cast Nat.sub_le p 1
+
+private theorem cost_nonneg (n : ℕ) : 0 ≤ cost n :=
+  prod_nonneg fun _ hp => le_trans zero_le_one
+    (charge_one _ (Nat.prime_of_mem_primeFactors (mem_filter.mp hp).1))
+
+set_option maxHeartbeats 1300000 in
+private theorem small_prime_charge : (∏ p ∈ range 241 with p.Prime, charge p) ≤ 1000/101 := by
+  rw [show (range 241).filter Nat.Prime = {2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,61,67,71,73,79,83,89,97,101,103,107,109,113,127,131,137,139,149,151,157,163,167,173,179,181,191,193,197,199,211,223,227,229,233,239} by decide +kernel]
+  norm_num [charge, prod_insert]
+
+/-- Every small prime is charged at most once in the entire neighborhood.
+Only primes above 240 contribute to the variable part of the bound. -/
+private theorem local_charge (a : ℕ → ℕ) (ha : ∀ j, 0 < a j) (S : Finset ℕ) :
     ((∏ j ∈ S, a j : ℕ) : ℝ) / (∏ j ∈ S, a j).totient ≤
-      ∏ j ∈ S, ((a j : ℝ) / (a j).totient) := by
-  have hm : (∏ j ∈ S, (a j).totient) ≤ (∏ j ∈ S, a j).totient := by
-    induction S using Finset.induction_on with
-    | empty => simp
-    | @insert j S hj ih =>
+      (1000/101) * ∏ j ∈ S, cost (a j) := by
+  let D := ∏ j ∈ S, a j
+  have hD : 0 < D := prod_pos (fun i _ => ha i)
+  have he : (D : ℝ) / D.totient = ∏ p ∈ D.primeFactors, charge p := by
+    unfold charge
+    rw [prod_div_distrib]
+    have tt := Nat.totient_pos.mpr hD
+    have pos : 0 < ∏ p ∈ D.primeFactors, ((p-1:ℕ):ℝ) := by
+      apply prod_pos
+      intro p hp
+      exact_mod_cast (show 0 < p - 1 by have := (Nat.mem_primeFactors.mp hp).1.one_lt; omega)
+    rw [div_eq_div_iff (by positivity : (D.totient : ℝ) ≠ 0) pos.ne', mul_comm _ (D.totient:ℝ)]
+    simpa only [Nat.cast_mul, Nat.cast_prod] using
+      congrArg (fun z : ℕ => (z:ℝ)) (Nat.totient_mul_prod_primeFactors D).symm
+  have small : (∏ p ∈ D.primeFactors with ¬240 < p, charge p) ≤ 1000/101 := by
+    refine le_trans (prod_le_prod_of_subset_of_one_le ?_ ?_ ?_) small_prime_charge
+    · intro p hp
+      obtain ⟨hp,hl⟩ := mem_filter.mp hp
+      exact mem_filter.mpr ⟨mem_range.mpr (by omega), Nat.prime_of_mem_primeFactors hp⟩
+    · intros; unfold charge; positivity
+    · exact fun p hp _ => charge_one p (mem_filter.mp hp).2
+  have large : cost D ≤ ∏ j ∈ S, cost (a j) := by
+    suffices ∀ T : Finset ℕ, cost (∏ j ∈ T, a j) ≤ ∏ j ∈ T, cost (a j) from this S
+    intro T
+    induction T using Finset.induction_on with
+    | empty => simp [cost]
+    | @insert j T hj ih =>
       rw [prod_insert hj, prod_insert hj]
-      exact (Nat.mul_le_mul_left _ ih).trans (Nat.totient_super_multiplicative _ _)
-  have hp : 0 < ∏ j ∈ S, (a j).totient :=
-    prod_pos fun j _ => Nat.totient_pos.mpr (ha j)
-  rw [prod_div_distrib, ← Nat.cast_prod, ← Nat.cast_prod]
-  exact div_le_div_of_nonneg_left (Nat.cast_nonneg _) (by exact_mod_cast hp) (by exact_mod_cast hm)
+      refine le_trans ?_ (mul_le_mul_of_nonneg_left ih (cost_nonneg _))
+      let b := ∏ i ∈ T, a i
+      have hb : 0 < b := prod_pos (fun i _ => ha i)
+      let P := (a j).primeFactors.filter (fun p => 240 < p)
+      let Q := b.primeFactors.filter (fun p => 240 < p)
+      have union : cost (a j*b) = ∏ p ∈ P ∪ Q, charge p := by
+        unfold cost
+        rw [Nat.primeFactors_mul (ha j).ne' hb.ne', filter_union]
+      have hi : 1 ≤ ∏ p ∈ P ∩ Q, charge p := by
+        apply one_le_prod
+        exact fun p hp => charge_one p
+          (Nat.prime_of_mem_primeFactors (mem_filter.mp (mem_inter.mp hp).1).1)
+      change cost (a j*b) ≤ (∏ p ∈ P, charge p) * ∏ p ∈ Q, charge p
+      rw [← prod_union_inter]
+      exact union.le.trans (le_mul_of_one_le_right
+        (union ▸ cost_nonneg (a j*b)) hi)
+  change (D:ℝ) / D.totient ≤ _
+  rw [he, ← prod_filter_mul_prod_filter_not D.primeFactors (fun p => 240 < p), mul_comm]
+  exact mul_le_mul small large (cost_nonneg _) (by norm_num)
 
 open scoped Classical in
 /-- Simultaneous strong induction gives both a quadratic bound on every
@@ -579,9 +974,9 @@ theorem eventual_greedy_ratio (a : ℕ → ℕ) (hzero : a 0 = 1)
     (neighbors_le_six : ∀ (j : ℕ) (T : Finset ℕ),
       (∀ i ∈ T, Adjacent (position j) (position i)) → T.card ≤ 6)
     (adj_symm : ∀ {u v}, Adjacent u v → Adjacent v u) :
-    ∃ N₀ : ℕ, ∀ N ≥ N₀, ∀ i < N, (a i : ℝ) ≤ 2 * (N : ℝ) *
+    ∃ N₀ : ℕ, ∀ N ≥ N₀, ∀ i < N, (a i : ℝ) ≤ 10 * (N : ℝ) *
       ∏ j ∈ (range i).filter (fun j => Adjacent (position j) (position i)),
-        ((a j : ℝ) / (a j).totient) := by
+        cost (a j) := by
   have ha (j : ℕ) : 0 < a j := by
     rcases Nat.eq_zero_or_pos j with h | h
     · simp [h, hzero]
@@ -593,8 +988,8 @@ theorem eventual_greedy_ratio (a : ℕ → ℕ) (hzero : a 0 = 1)
   have hn : 0 < N := by omega
   have hr : (1 : ℝ) ≤ N := by exact_mod_cast hN₁
   let T (i : ℕ) := (range i).filter (fun j => Adjacent (position j) (position i))
-  have bound (i : ℕ) (hi : i < N) : (a i : ℝ) ≤ 2 * (N : ℝ) *
-      (∏ j ∈ T i, ((a j : ℝ) / (a j).totient)) ∧ a i ≤ 2 * N ^ 2 := by
+  have bound (i : ℕ) (hi : i < N) : (a i : ℝ) ≤ 10 * (N : ℝ) *
+      (∏ j ∈ T i, cost (a j)) ∧ a i ≤ 2 * N ^ 2 := by
     induction i using Nat.strong_induction_on with
     | h i ih =>
       rcases Nat.eq_zero_or_pos i with h | h
@@ -611,16 +1006,15 @@ theorem eventual_greedy_ratio (a : ℕ → ℕ) (hzero : a 0 = 1)
         have hji := mem_range.mp (mem_filter.mp hj).1
         exact ⟨ha j, (ih j hji (hji.trans hi)).2⟩
       obtain ⟨hx, hy⟩ := hM N (by omega) a i hi (hgreedy i h) (T i) hs hood small
-      refine ⟨hx.trans (mul_le_mul_of_nonneg_left (ratio_prod_le a ha (T i)) (by positivity)), ?_⟩
-      have hz := hx.trans (mul_le_mul_of_nonneg_left hy (by positivity))
-      rw [mul_assoc, ← sq] at hz
+      constructor
+      · have hb := hx.trans (mul_le_mul_of_nonneg_left (local_charge a ha (T i)) (by positivity))
+        exact hb.trans_eq (by ring)
+      have hz : (a i:ℝ) ≤ 2 * (N:ℝ)^2 := by
+        have he := hx.trans (mul_le_mul_of_nonneg_left hy (by positivity))
+        nlinarith only [he, sq_nonneg (N:ℝ)]
       exact_mod_cast hz
   intro i hi
   simpa only [Nat.cast_ofNat] using (bound i hi).1
-
-open Finset
-
-open Finset
 
 /-- Average a product of local factors over an initial interval by removing
 one prime at a time. On multiples of that prime the other factors are unchanged. -/
@@ -687,172 +1081,189 @@ theorem local_factor_sum (f : ℕ → ℝ) (hf : ∀ p : ℕ, p.Prime → 1 ≤ 
         change _ = (x:ℝ) * (((f p - 1) / p + 1) * B)
         ring
 
-set_option maxHeartbeats 1000000 in
-/-- The twenty-fourth moment of n/φ(n) is bounded in mean, uniformly in the
-cutoff. The local excess is O(1/p), so its average costs only O(1/p²). -/
-theorem totient_moment (x : ℕ) :
-    ∑ n ∈ Ioc 0 x, ((n:ℝ) / n.totient)^24 ≤ ((2 * 10^15 : ℕ):ℝ) * x := by
-  let f (p : ℕ) := ((p:ℝ) / ((p-1:ℕ):ℝ))^24
+
+set_option maxHeartbeats 1200000 in
+/-- Removing the small primes allows us to take a much higher moment.
+At each prime p the mean excess is bounded by 1912/(p*(p-1)). -/
+theorem cost_moment (x : ℕ) :
+    ∑ n ∈ Ioc 0 x, (cost n)^522 ≤ (81:ℝ) * x := by
+  let f (p : ℕ) := (charge p)^522
   let w (p : ℕ) := (f p - 1) / p + 1
-  have hf (p : ℕ) (hp : p.Prime) : 1 ≤ f p := by
-    have hp2 : (2:ℝ) ≤ p := by exact_mod_cast hp.two_le
-    simp only [f, Nat.cast_sub hp.one_lt.le, Nat.cast_one]
-    exact one_le_pow₀ ((le_div_iff₀ (by linarith)).mpr (by linarith))
-  have large (p : ℕ) (hp : 25 ≤ p) :
-      w p ≤ Real.exp (72 * (1 / ((p:ℝ)-1) - 1 / (p:ℝ))) := by
-    have hp' : (25:ℝ) ≤ p := by exact_mod_cast hp
+  have hf (p : ℕ) (hp : p.Prime) : 1 ≤ f p := one_le_pow₀ (charge_one p hp)
+  let g (p : ℕ) := 1 / ((p:ℝ)-1) - 1 / (p:ℝ)
+  have large (p : ℕ) (hp : 241 ≤ p) : w p ≤ Real.exp (1912 * g p) := by
+    have hp' : (241:ℝ) ≤ p := by exact_mod_cast hp
     have p0 : 0 < (p:ℝ) := by linarith
     have pm : 0 < (p:ℝ)-1 := by linarith
     let b := (p:ℝ) / (p - 1 : ℝ)
     have hb : 1 ≤ b := (le_div_iff₀ pm).mpr (by linarith)
-    have hu : b ≤ 25/24 := (div_le_iff₀ pm).mpr (by linarith)
-    have he : f p = b^24 := by
-      simp only [f, Nat.cast_sub (show 1 ≤ p by omega), Nat.cast_one, b]
-    have hs : ∑ i ∈ range 24, b ^ i ≤ 72 := by
+    have hu : b ≤ 241/240 := (div_le_iff₀ pm).mpr (by linarith)
+    have he : f p = b^522 := by
+      simp only [f, charge, Nat.cast_sub (show 1 ≤ p by omega), Nat.cast_one, b]
+    have hs : ∑ i ∈ range 522, b ^ i ≤ 1912 := by
       calc
-        _ ≤ ∑ _i ∈ range 24, (25/24 : ℝ)^24 := by
-          refine sum_le_sum fun i hi => (pow_le_pow_left₀ (by linarith : 0 ≤ b) hu i).trans ?_
-          exact pow_le_pow_right₀ (by norm_num) (mem_range.mp hi).le
-        _ ≤ _ := by norm_num
-    have hh : (b - 1) / p = 1 / ((p:ℝ)-1) - 1 / (p:ℝ) := by
-      dsimp [b]
+        _ ≤ ∑ i ∈ range 522, (241/240 : ℝ)^i := by
+          exact sum_le_sum fun i _ => pow_le_pow_left₀ (by linarith) hu i
+        _ ≤ _ := by
+          rw [geom_sum_eq (by norm_num : (241/240:ℝ) ≠ 1)]
+          have p87 : (241/240:ℝ)^87 ≤ 36/25 := by norm_num
+          have p522 := pow_le_pow_left₀ (by positivity) p87 6
+          rw [← pow_mul] at p522
+          norm_num only [Nat.reduceMul] at p522
+          apply (div_le_iff₀ (by norm_num : (0:ℝ) < 241/240-1)).mpr
+          exact sub_le_iff_le_add.mpr (p522.trans (by norm_num))
+    have hh : (b - 1) / p = g p := by
+      dsimp [b,g]
       field_simp
     unfold w
     apply le_trans _ (Real.add_one_le_exp _)
     rw [he, ← geom_sum_mul, mul_div_assoc, ← hh]
     exact add_le_add_left (mul_le_mul_of_nonneg_right hs
       (div_nonneg (sub_nonneg.mpr hb) p0.le)) _
-  let M := max x 24 + 1
-  let s := (range M).filter Nat.Prime
-  have hM : 25 ≤ M := by dsimp [M]; omega
-  have hs : ∀ p ∈ s, Nat.Prime p := fun p hp => (mem_filter.mp hp).2
-  have hsmall : (∏ p ∈ s with p < 25, w p) ≤ 6 * 10^13 := by
-    have hh : s.filter (fun p => p < 25) = (range 25).filter Nat.Prime := by
-      ext p
-      simp only [s, mem_filter, mem_range]
-      grind
-    rw [hh, show (range 25).filter Nat.Prime = {2,3,5,7,11,13,17,19,23} by decide +kernel]
-    norm_num [w, f, prod_insert]
-  have hlarge : (∏ p ∈ s with ¬p < 25, w p) ≤ 27 := by
-    let g (p : ℕ) := 1 / ((p:ℝ)-1) - 1 / (p:ℝ)
-    have inc : s.filter (fun p => ¬p < 25) ⊆ Ico 25 M := by
-      intro p hp
-      simp only [s, mem_filter, mem_range, mem_Ico] at hp ⊢
+  let M := max x 240 + 1
+  let s := (range M).filter (fun p => p.Prime ∧ 240 < p)
+  have hM : 240 ≤ M := by dsimp [M]; omega
+  have hs : ∀ p ∈ s, Nat.Prime p := fun p hp => (mem_filter.mp hp).2.1
+  have inc : s ⊆ Ico 241 M := fun _ h =>
+    mem_Ico.mpr ⟨(mem_filter.mp h).2.2, mem_range.mp (mem_filter.mp h).1⟩
+  have bound : ∑ p ∈ Ico 240 M, g p ≤ 1 / 239 := by
+    have telesc : ∑ p ∈ Ico 240 M, g p =
+          -(1 / ((M:ℝ)-1)) - -(1 / (((240:ℕ):ℝ) - 1)) := by
+        convert sum_Ico_sub (fun n => -(1 / ((n:ℝ)-1))) hM using 1
+        refine sum_congr rfl fun p _ => ?_
+        simp [g, sub_eq_add_neg, add_comm]
+    rw [telesc]
+    have h : 0 < (M:ℝ)-1 := by
+      have : (240:ℝ) ≤ M := by exact_mod_cast hM
+      linarith
+    have h' := one_div_pos.mpr h
+    norm_num
+    linarith
+  have total : ∑ p ∈ s, g p ≤ 1 / 478 := by
+    let T := s.image (fun p => p-1)
+    have dis : Disjoint s T := by
+      refine disjoint_left.mpr ?_
+      intro p hp ht
+      obtain ⟨q,hq,rfl⟩ := mem_image.mp ht
+      have ohp := (hs _ hp).eq_two_or_odd
+      have ohq := (hs _ hq).eq_two_or_odd
+      have hh := (mem_Ico.mp (inc hq)).1
       omega
-    have total : ∑ p ∈ s with ¬p < 25, g p ≤ 1 / 24 := by
-      apply le_trans (sum_le_sum_of_subset_of_nonneg inc ?_)
-      · have telesc : ∑ p ∈ Ico 25 M, g p =
-            -(1 / ((M:ℝ)-1)) - -(1 / (((25:ℕ):ℝ) - 1)) := by
-          convert sum_Ico_sub (fun n => -(1 / ((n:ℝ)-1))) hM using 1
-          refine sum_congr rfl fun p _ => ?_
-          simp [g, sub_eq_add_neg, add_comm]
-        rw [telesc]
-        have h : 0 < (M:ℝ)-1 := by
-          have : (25:ℝ) ≤ M := by exact_mod_cast hM
-          linarith
-        have h' := one_div_pos.mpr h
-        norm_num
+    have low : ∑ p ∈ s, g p ≤ ∑ p ∈ T, g p := by
+      unfold T
+      rw [sum_image]
+      · refine sum_le_sum ?_
+        intro p hp
+        have big : (241:ℝ) ≤ p := by exact_mod_cast (mem_Ico.mp (inc hp)).1
+        have po : 0 < (p:ℝ) := by linarith
+        have p1 : 0 < (p:ℝ)-1 := by linarith
+        have p2 : 0 < (p:ℝ)-1-1 := by linarith
+        unfold g
+        rw [Nat.cast_sub (by have := (mem_Ico.mp (inc hp)).1; omega : 1 ≤ p),Nat.cast_one]
+        field_simp
         linarith
-      · intro p hp _
-        have : (25:ℝ) ≤ p := by exact_mod_cast (mem_Ico.mp hp).1
-        exact sub_nonneg.mpr (one_div_le_one_div_of_le (by linarith) (by linarith))
+      · intro p hp q hq h
+        have := (mem_Ico.mp (inc hp)).1
+        have := (mem_Ico.mp (inc hq)).1
+        dsimp only at h
+        omega
+    have sub : s ∪ T ⊆ Ico 240 M := by
+      intro p hp
+      rcases mem_union.mp hp with h | h
+      · obtain ⟨h₁,h₂⟩ := mem_Ico.mp (inc h)
+        exact mem_Ico.mpr ⟨by omega,h₂⟩
+      obtain ⟨q,hq,rfl⟩ := mem_image.mp h
+      obtain ⟨h₁,h₂⟩ := mem_Ico.mp (inc hq)
+      exact mem_Ico.mpr ⟨by omega,by omega⟩
+    have sum : ∑ p ∈ s ∪ T, g p ≤ ∑ p ∈ Ico 240 M, g p := by
+      apply sum_le_sum_of_subset_of_nonneg sub
+      intro p hp _
+      have : (240:ℝ) ≤ p := by exact_mod_cast (mem_Ico.mp hp).1
+      exact sub_nonneg.mpr (one_div_le_one_div_of_le (by linarith) (by linarith))
+    rw [sum_union dis] at sum
+    linarith only [low, sum, bound]
+  have hprod : (∏ p ∈ s, w p) ≤ 81 := by
     calc
-      _ ≤ ∏ p ∈ s with ¬p < 25, Real.exp (72 * g p) := by
+      _ ≤ ∏ p ∈ s, Real.exp (1912 * g p) := by
         apply prod_le_prod
         · intro p hp
-          have := sub_nonneg.mpr (hf p (hs p (mem_filter.mp hp).1))
+          have := sub_nonneg.mpr (hf p (hs p hp))
           dsimp [w]
           positivity
-        · intro p hp
-          exact large p (le_of_not_gt (mem_filter.mp hp).2)
-      _ ≤ Real.exp 3 := by
+        · exact fun p hp => large p (mem_Ico.mp (inc hp)).1
+      _ ≤ Real.exp 4 := by
         rw [← Real.exp_sum, ← mul_sum]
         exact Real.exp_monotone (by linarith only [total])
       _ ≤ _ := by
-        have e := pow_le_pow_left₀ (Real.exp_pos 1).le Real.exp_one_lt_three.le 3
+        have e := pow_le_pow_left₀ (Real.exp_pos 1).le Real.exp_one_lt_three.le 4
         rw [← Real.exp_nat_mul] at e
         norm_num at e
         exact e
-  have hprod : (∏ p ∈ s, w p) ≤ ((2 * 10^15:ℕ):ℝ) := by
-    rw [← prod_filter_mul_prod_filter_not s (fun p => p < 25)]
-    have pos : 0 ≤ ∏ p ∈ s with ¬p < 25, w p := by
-      apply prod_nonneg
-      intro p hp
-      have := sub_nonneg.mpr (hf p (hs p (mem_filter.mp hp).1))
-      dsimp [w]
-      positivity
-    exact (mul_le_mul hsmall hlarge pos (by norm_num)).trans (by norm_num)
   have hn (n : ℕ) (hn : n ∈ Ioc 0 x) :
-      ((n:ℝ) / n.totient)^24 = ∏ p ∈ s, if p ∣ n then f p else 1 := by
+      (cost n)^522 = ∏ p ∈ s, if p ∣ n then f p else 1 := by
     obtain ⟨n0,nx⟩ := mem_Ioc.mp hn
-    have seteq : s.filter (fun p => p ∣ n) = n.primeFactors := by
+    have seteq : s.filter (fun p => p ∣ n) = n.primeFactors.filter (fun p => 240 < p) := by
       ext p
       simp only [s, mem_filter, mem_range, Nat.mem_primeFactors]
-      exact ⟨fun h => ⟨h.1.2,h.2,n0.ne'⟩, fun h =>
-        ⟨⟨by have := (Nat.le_of_dvd n0 h.2.1).trans nx; dsimp [M]; omega,h.1⟩, h.2.1⟩⟩
-    rw [← prod_filter, seteq]
-    unfold f
-    rw [prod_pow, prod_div_distrib]
-    congr 1
-    have tt := Nat.totient_pos.mpr n0
-    have pos : 0 < ∏ p ∈ n.primeFactors, ((p-1:ℕ):ℝ) := by
-      apply prod_pos
-      intro p hp
-      exact_mod_cast (show 0 < p - 1 by have := (Nat.mem_primeFactors.mp hp).1.one_lt; omega)
-    rw [div_eq_div_iff (by positivity : (n.totient : ℝ) ≠ 0) pos.ne', mul_comm _ (n.totient:ℝ)]
-    simpa only [Nat.cast_mul, Nat.cast_prod] using
-      congrArg (fun z : ℕ => (z:ℝ)) (Nat.totient_mul_prod_primeFactors n).symm
-  rw [sum_congr rfl hn, mul_comm ((2 * 10^15:ℕ):ℝ)]
+      constructor
+      · exact fun ⟨⟨_,h,hp⟩,hd⟩ => ⟨⟨h,hd,n0.ne'⟩,hp⟩
+      · rintro ⟨⟨h,hd,_⟩,hp⟩
+        have := Nat.le_of_dvd n0 hd
+        exact ⟨⟨by dsimp [M]; omega,h,hp⟩,hd⟩
+    rw [← prod_filter, seteq, cost, ← prod_pow]
+  rw [sum_congr rfl hn, mul_comm (81:ℝ)]
   exact (local_factor_sum f hf s hs x).trans
     (mul_le_mul_of_nonneg_left hprod (Nat.cast_nonneg x))
 
 open Finset
 open scoped Classical
 
-/-- A very large label needs an earlier neighbor with an unusually large
-inverse totient ratio. There are at most six possible neighbors. -/
-theorem large_neighbor (a : ℕ → ℕ) (s : Finset ℕ) (hs : s.card ≤ 6)
-    (K : ℕ) (hk : 2 ≤ K)
-    (h : (K:ℝ) < 2 * ∏ j ∈ s, ((a j:ℝ) / (a j).totient)) :
-    ∃ j ∈ s, (K:ℝ)^4 < 16 * ((a j:ℝ) / (a j).totient)^24 := by
+/-- A very large label needs an earlier neighbor with a large contribution
+from primes above 240. There are at most three earlier neighbors. -/
+theorem large_neighbor (a : ℕ → ℕ) (s : Finset ℕ) (hs : s.card ≤ 3)
+    (K : ℕ) (hk : 10 ≤ K)
+    (h : (K:ℝ) < 10 * ∏ j ∈ s, (cost (a j))) :
+    ∃ j ∈ s, (K:ℝ)^174 < 10^174 * (cost (a j))^522 := by
   by_contra! hno
-  have K2 : (2:ℝ) ≤ K := by exact_mod_cast hk
-  let L : ℝ := (K:ℝ)^4 / 16
+  have K2 : (10:ℝ) ≤ K := by exact_mod_cast hk
+  let L : ℝ := (K:ℝ)^174 / 10^174
   have hL : 1 ≤ L := by
-    have := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 2) K2 4
+    have := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 10) K2 174
     dsimp [L]
     linarith
-  have hprod : (∏ j ∈ s, ((a j:ℝ) / (a j).totient))^24 ≤ L^6 := by
+  have hprod : (∏ j ∈ s, (cost (a j)))^522 ≤ L^3 := by
     rw [← prod_pow]
     calc
       _ ≤ ∏ _j ∈ s, L := by
         apply prod_le_prod
         · intro i _
-          positivity
+          exact pow_nonneg (cost_nonneg _) _
         · intro i hi
-          dsimp [L]
-          linarith only [hno i hi]
+          apply (le_div_iff₀ (by positivity : 0 < (10:ℝ)^174)).mpr
+          rw [mul_comm]
+          exact hno i hi
       _ ≤ _ := by
         rw [prod_const]
         exact pow_le_pow_right₀ hL hs
-  have hh := pow_lt_pow_left₀ h (Nat.cast_nonneg K) (by decide : (24:ℕ) ≠ 0)
+  have hh := pow_lt_pow_left₀ h (Nat.cast_nonneg K) (by decide : (522:ℕ) ≠ 0)
   rw [mul_pow] at hh
   have hhh := hh.trans_le (mul_le_mul_of_nonneg_left hprod (by norm_num))
   apply hhh.ne
   dsimp [L]
-  ring
+  rw [div_pow, ← pow_mul, ← pow_mul, show 174*3 = 522 by decide,
+    mul_div_cancel₀ _ (by positivity)]
 
 /-- Every label with a large local cost contributes to a bounded moment.
 Truncate at 3KN so the count can be combined with a bound on the longer tail. -/
 theorem exceptional_count {a : ℕ → ℕ} (ha : ∀ i, 0 < a i) (hinj : Function.Injective a)
-    {C : ℕ} (hm : ∀ x : ℕ, ∑ n ∈ Ioc 0 x, ((n:ℝ) / n.totient)^24 ≤ (C:ℝ) * x)
-    (N K : ℕ) (hK : 2 ≤ K) :
+    {C : ℕ} (hm : ∀ x : ℕ, ∑ n ∈ Ioc 0 x, (cost n)^522 ≤ (C:ℝ) * x)
+    (N K : ℕ) (hK : 10 ≤ K) :
     (((range N).filter (fun j => a j ≤ 3*K*N ∧
-        (K:ℝ)^4 < 16 * ((a j:ℝ) / (a j).totient)^24)).card : ℝ)
-      ≤ 48 * (C:ℝ) * N / (K:ℝ)^3 := by
+        (K:ℝ)^174 < 10^174 * (cost (a j))^522)).card : ℝ)
+      ≤ 3 * 10^174 * (C:ℝ) * N / (K:ℝ)^173 := by
   let T := (range N).filter (fun j => a j ≤ 3*K*N ∧
-      (K:ℝ)^4 < 16 * ((a j:ℝ) / (a j).totient)^24)
-  let g (n : ℕ) := ((n:ℝ) / n.totient)^24
+      (K:ℝ)^174 < 10^174 * (cost (a j))^522)
+  let g (n : ℕ) := (cost n)^522
   have inc : T.image a ⊆ Ioc 0 (3*K*N) := by
     intro n hn
     obtain ⟨j,hj,rfl⟩ := mem_image.mp hn
@@ -860,40 +1271,41 @@ theorem exceptional_count {a : ℕ → ℕ} (ha : ∀ i, 0 < a i) (hinj : Functi
   have total : ∑ j ∈ T, g (a j) ≤ (C:ℝ) * ((3*K*N:ℕ):ℝ) := by
     rw [← sum_image (f := g) hinj.injOn]
     exact (sum_le_sum_of_subset_of_nonneg inc (by intros; dsimp [g]; positivity)).trans (hm _)
-  have hc : (T.card:ℝ) * (K:ℝ)^4 ≤ 16 * ((C:ℝ) * ((3*K*N:ℕ):ℝ)) := by
+  have hc : (T.card:ℝ) * (K:ℝ)^174 ≤ 10^174 * ((C:ℝ) * ((3*K*N:ℕ):ℝ)) := by
     calc
-      _ = ∑ _j ∈ T, (K:ℝ)^4 := by simp
-      _ ≤ ∑ j ∈ T, 16 * g (a j) := sum_le_sum fun j hj => (mem_filter.mp hj).2.2.le
+      _ = ∑ _j ∈ T, (K:ℝ)^174 := by simp
+      _ ≤ ∑ j ∈ T, 10^174 * g (a j) := sum_le_sum fun j hj => (mem_filter.mp hj).2.2.le
       _ ≤ _ := by rw [← mul_sum]; gcongr
   push_cast at hc
   have kp : 0 < (K:ℝ) := by exact_mod_cast (show 0 < K by omega)
-  apply (le_div_iff₀ (pow_pos kp 3)).mpr
+  apply (le_div_iff₀ (pow_pos kp 173)).mpr
   apply le_of_mul_le_mul_right _ kp
-  change (T.card:ℝ) * (K:ℝ)^3 * (K:ℝ) ≤ _
+  change (T.card:ℝ) * (K:ℝ)^173 * (K:ℝ) ≤ _
   linarith only [hc]
 
 theorem greedy_tail_step {a : ℕ → ℕ} (ha : ∀ i, 0 < a i) (hinj : Function.Injective a)
-    {C : ℕ} (hm : ∀ x : ℕ, ∑ n ∈ Ioc 0 x, ((n:ℝ) / n.totient)^24 ≤ (C:ℝ) * x)
+    {C : ℕ} (hm : ∀ x : ℕ, ∑ n ∈ Ioc 0 x, (cost n)^522 ≤ (C:ℝ) * x)
     (R : ℕ → ℕ → Prop) (degree : ∀ j (T : Finset ℕ), (∀ i ∈ T, R j i) → T.card ≤ 6)
-    (reverse : ∀ i (T : Finset ℕ), (∀ j ∈ T, R j i) → T.card ≤ 6)
-    (N : ℕ) (hg : ∀ i < N, (a i : ℝ) ≤ 2 * (N : ℝ) *
-      ∏ j ∈ (range i).filter (fun j => R j i), ((a j:ℝ) / (a j).totient))
-    (K : ℕ) (hK : 2 ≤ K) :
+    (reverse : ∀ i (T : Finset ℕ), (∀ j ∈ T, j < i ∧ R j i) → T.card ≤ 3)
+    (N : ℕ) (hg : ∀ i < N, (a i : ℝ) ≤ 10 * (N : ℝ) *
+      ∏ j ∈ (range i).filter (fun j => R j i), (cost (a j)))
+    (K : ℕ) (hK : 10 ≤ K) :
     (((range N).filter (fun i => K*N < a i)).card:ℝ) ≤
       6 * (((range N).filter (fun i => 3*K*N < a i)).card:ℝ) +
-        ((288*C:ℕ):ℝ) * N / (K:ℝ)^3 := by
+        ((18*10^174*C:ℕ):ℝ) * N / (K:ℝ)^173 := by
   let S := (range N).filter (fun i => K*N < a i)
   let U := (range N).filter (fun j => 3*K*N < a j)
   let T := (range N).filter (fun j => a j ≤ 3*K*N ∧
-      (K:ℝ)^4 < 16 * ((a j:ℝ) / (a j).totient)^24)
+      (K:ℝ)^174 < 10^174 * (cost (a j))^522)
   let neigh (j : ℕ) := (range N).filter (R j)
   have cover : S ⊆ (U ∪ T).biUnion neigh := by
     intro i hi
     obtain ⟨hi,hl⟩ := mem_filter.mp hi
     have hlt := mem_range.mp hi
     let s := (range i).filter (fun j => R j i)
-    have hsmall : s.card ≤ 6 := reverse i s (fun j hj => (mem_filter.mp hj).2)
-    have hb : (K:ℝ) < 2 * ∏ j ∈ s, ((a j:ℝ) / (a j).totient) := by
+    have hsmall : s.card ≤ 3 := reverse i s (fun j hj =>
+      ⟨mem_range.mp (mem_filter.mp hj).1,(mem_filter.mp hj).2⟩)
+    have hb : (K:ℝ) < 10 * ∏ j ∈ s, (cost (a j)) := by
       apply lt_of_mul_lt_mul_right _ (Nat.cast_nonneg (α := ℝ) N)
       have hi' : (K:ℝ) * N < a i := by exact_mod_cast hl
       exact hi'.trans_le ((hg i hlt).trans_eq (by dsimp only [s]; ring))
@@ -914,7 +1326,7 @@ theorem greedy_tail_step {a : ℕ → ℕ} (ha : ∀ i, 0 < a i) (hinj : Functio
         rw [sum_const, smul_eq_mul, mul_comm]
         exact Nat.mul_le_mul_left 6 (card_union_le _ _)
   have hcr : (S.card:ℝ) ≤ 6 * ((U.card:ℝ) + T.card) := by exact_mod_cast hc
-  have ht : (T.card:ℝ) ≤ 48 * (C:ℝ) * N / (K:ℝ)^3 := exceptional_count ha hinj hm N K hK
+  have ht : (T.card:ℝ) ≤ 3 * 10^174 * (C:ℝ) * N / (K:ℝ)^173 := exceptional_count ha hinj hm N K hK
   apply hcr.trans
   change _ ≤ 6 * (U.card:ℝ) + _
   push_cast
@@ -923,16 +1335,16 @@ theorem greedy_tail_step {a : ℕ → ℕ} (ha : ∀ i, 0 < a i) (hinj : Functio
 
 open Filter
 
-/-- Iterate toward the cutoff. The normalized tail contracts by 6/27 at each step. -/
+/-- Iterate toward the cutoff. The rescaled tail contracts by 6/3^173 at each step. -/
 theorem tail_bound_sharp {N : ℕ} {F : ℕ → ℕ}
     (hz : ∀ᶠ K in atTop, F K = 0)
-    (hrec : ∀ K : ℕ, 2 ≤ K →
-      (F K : ℝ) ≤ 6 * (F (3 * K) : ℝ) + 576 * (N : ℝ) * 10^15 / (K : ℝ)^3)
-    {K : ℕ} (hK : 2 ≤ K) :
-    (F K : ℝ) ≤ 768 * (N : ℝ) * 10^15 / (K : ℝ)^3 := by
+    (hrec : ∀ K : ℕ, 10 ≤ K →
+      (F K : ℝ) ≤ 6 * (F (3 * K) : ℝ) + 1458 * (N : ℝ) * 10^174 / (K : ℝ)^173)
+    {K : ℕ} (hK : 10 ≤ K) :
+    (F K : ℝ) ≤ 1500 * (N : ℝ) * 10^174 / (K : ℝ)^173 := by
   obtain ⟨M, hM⟩ := eventually_atTop.1 hz
-  have aux (j k : ℕ) (hk : 2 ≤ k) (hj : M ≤ k + j) :
-      (F k : ℝ) ≤ 768 * (N : ℝ) * 10^15 / (k : ℝ)^3 := by
+  have aux (j k : ℕ) (hk : 10 ≤ k) (hj : M ≤ k + j) :
+      (F k : ℝ) ≤ 1500 * (N : ℝ) * 10^174 / (k : ℝ)^173 := by
     induction j generalizing k with
     | zero =>
       rw [hM k (by omega), Nat.cast_zero]
@@ -943,29 +1355,29 @@ theorem tail_bound_sharp {N : ℕ} {F : ℕ → ℕ}
       have hp : (0 : ℝ) < k := by exact_mod_cast (show 0 < k by omega)
       refine le_trans (hrec k hk) ?_
       calc
-        _ ≤ 6 * (768 * (N : ℝ) * 10^15 / (3 * (k : ℝ))^3) +
-            576 * (N : ℝ) * 10^15 / (k : ℝ)^3 := by gcongr
-        _ ≤ 768 * (N : ℝ) * 10^15 / (k : ℝ)^3 := by
+        _ ≤ 6 * (1500 * (N : ℝ) * 10^174 / (3 * (k : ℝ))^173) +
+            1458 * (N : ℝ) * 10^174 / (k : ℝ)^173 := by gcongr
+        _ ≤ 1500 * (N : ℝ) * 10^174 / (k : ℝ)^173 := by
           field_simp
           linarith [Nat.cast_nonneg (α := ℝ) N]
   exact aux M K hK (by omega)
 
-/-- The slightly sharper 1/35 instead of 1/32 leaves room for the additive density error. -/
-theorem tail_at_three_million {N : ℕ} {F : ℕ → ℕ}
+/-- The slightly sharper 1/950 instead of 1/936 leaves room for the additive density error. -/
+theorem tail_at_eleven {N : ℕ} {F : ℕ → ℕ}
     (hz : ∀ᶠ K in atTop, F K = 0)
-    (hrec : ∀ K : ℕ, 2 ≤ K →
-      (F K : ℝ) ≤ 6 * (F (3 * K) : ℝ) + 576 * (N : ℝ) * 10^15 / (K : ℝ)^3) :
-    (F 3000000 : ℝ) ≤ (N : ℝ) / 35 := by
-  have h := tail_bound_sharp hz hrec (K := 3000000) (by decide)
+    (hrec : ∀ K : ℕ, 10 ≤ K →
+      (F K : ℝ) ≤ 6 * (F (3 * K) : ℝ) + 1458 * (N : ℝ) * 10^174 / (K : ℝ)^173) :
+    (F 11 : ℝ) ≤ (N : ℝ) / 950 := by
+  have h := tail_bound_sharp hz hrec (K := 11) (by decide)
   norm_num at h
   linarith [Nat.cast_nonneg (α := ℝ) N]
 
-/-- In a sufficiently long prefix, at most one label in 32 exceeds
-three million times the prefix length. -/
+/-- In a sufficiently long prefix, at most one label in 936 exceeds
+eleven times the prefix length. -/
 theorem greedy_cutoff {a : ℕ → ℕ} (hzero : a 0 = 1)
     (hgreedy : ∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i)) :
     ∃ N₀ : ℕ, ∀ N ≥ N₀,
-      (((range N).filter (fun i => 3000000*N < a i)).card:ℝ) ≤ (N:ℝ)/32 := by
+      (((range N).filter (fun i => 11*N < a i)).card:ℝ) ≤ (N:ℝ)/936 := by
   obtain ⟨N₀,hg⟩ := eventual_greedy_ratio a hzero hgreedy neighbors_le_six adj_symm
   have ha := label_pos hzero hgreedy
   have hinj := label_injective hzero hgreedy
@@ -980,17 +1392,17 @@ theorem greedy_cutoff {a : ℕ → ℕ} (hzero : a 0 = 1)
     intro i hi
     exact not_lt.mpr ((le_sup (f := a) hi).trans (hk.trans
       (Nat.le_mul_of_pos_right k (Nat.pos_of_ne_zero hn))))
-  have recu (K : ℕ) (hk : 2 ≤ K) :
-      (F K:ℝ) ≤ 6 * (F (3*K):ℝ) + 576 * (N:ℝ) * 10^15 / (K:ℝ)^3 := by
-    have hh := greedy_tail_step ha hinj totient_moment (fun j i => Adjacent (position j) (position i))
-      neighbors_le_six (fun i T h => neighbors_le_six i T (fun j hj => adj_symm (h j hj)))
+  have recu (K : ℕ) (hk : 10 ≤ K) :
+      (F K:ℝ) ≤ 6 * (F (3*K):ℝ) + 1458 * (N:ℝ) * 10^174 / (K:ℝ)^173 := by
+    have hh := greedy_tail_step ha hinj cost_moment (fun j i => Adjacent (position j) (position i))
+      neighbors_le_six earlier_three
       N (hg N hN) K hk
-    have he : (((288*(2*10^15):ℕ):ℝ) * N) = 576 * (N:ℝ) * 10^15 := by
+    have he : (((18*10^174*81:ℕ):ℝ) * N) = 1458 * (N:ℝ) * 10^174 := by
       push_cast
       ring
     rw [he] at hh
     exact hh
-  exact (tail_at_three_million (N := N) hz recu).trans
+  exact (tail_at_eleven (N := N) hz recu).trans
     (by linarith [Nat.cast_nonneg (α := ℝ) N])
 
 /-- For a collection of primes, count the small multiples in a union.
@@ -1044,7 +1456,7 @@ theorem reciprocal_sum_of_failure {a : ℕ → ℕ} (hzero : a 0 = 1)
       (((range N).filter (fun i => K*N < a i)).card:ℝ) ≤ (N:ℝ)/T)
     {s : Finset ℕ} (hs : ∀ p ∈ s, Nat.Prime p)
     (bad : ¬ ∀ B : ℕ, ∃ i, B ≤ a i ∧ ∀ p ∈ s, p ∣ a i) :
-    ∀ q ∈ s, (1:ℝ)/16 ≤ K * (∑ p ∈ s.erase q, 1 / (p:ℝ)) + 1 / (T:ℝ) := by
+    ∀ q ∈ s, (1:ℝ)/9 ≤ K * (∑ p ∈ s.erase q, 1 / (p:ℝ)) + 1 / (T:ℝ) := by
   intro q hq
   have rest : ∀ p ∈ s.erase q, Nat.Prime p := fun p hp => hs p (mem_of_mem_erase hp)
   obtain ⟨B,hB⟩ := (cover_except hzero hgreedy rest (hs q hq)
@@ -1052,7 +1464,7 @@ theorem reciprocal_sum_of_failure {a : ℕ → ℕ} (hzero : a 0 = 1)
   have ha := label_pos hzero hgreedy
   have hinj := label_injective hzero hgreedy
   let R := ∑ p ∈ s.erase q, 1 / (p:ℝ)
-  let D := 1 - 16 * ((K:ℝ) * R + 1 / (T:ℝ))
+  let D := 1 - 9 * ((K:ℝ) * R + 1 / (T:ℝ))
   by_contra! h
   have hD : 0 < D := by dsimp only [D, R]; linarith
   obtain ⟨n,hn⟩ := exists_nat_gt ((B:ℝ) / D)
@@ -1061,7 +1473,7 @@ theorem reciprocal_sum_of_failure {a : ℕ → ℕ} (hzero : a 0 = 1)
     refine (div_lt_iff₀ hD).mp (hn.trans_le ?_)
     exact_mod_cast (show n ≤ N by dsimp [N]; omega)
   have count := union_bound ha hinj (ht N (le_max_left _ _)) rest
-  have low : (N:ℝ) ≤ B + 16 * (((range N).filter
+  have low : (N:ℝ) ≤ B + 9 * (((range N).filter
       (fun i => ∃ p ∈ s.erase q, p ∣ a i)).card:ℝ) := by exact_mod_cast hB N
   dsimp only [D, R] at high
   simp only [div_eq_mul_inv] at high count
@@ -1070,12 +1482,12 @@ theorem reciprocal_sum_of_failure {a : ℕ → ℕ} (hzero : a 0 = 1)
 theorem reciprocal_sum_explicit {a : ℕ → ℕ} (hzero : a 0 = 1)
     (hgreedy : ∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i))
     {N₀ : ℕ} (ht : ∀ N ≥ N₀,
-      (((range N).filter (fun i => 3000000*N < a i)).card:ℝ) ≤ (N:ℝ)/32)
+      (((range N).filter (fun i => 11*N < a i)).card:ℝ) ≤ (N:ℝ)/936)
     {s : Finset ℕ} (hs : ∀ p ∈ s, Nat.Prime p)
     (bad : ¬ ∀ B : ℕ, ∃ i, B ≤ a i ∧ ∀ p ∈ s, p ∣ a i) :
-    ∀ q ∈ s, (1:ℝ)/96000000 ≤ ∑ p ∈ s.erase q, 1 / (p:ℝ) := by
+    ∀ q ∈ s, (1:ℝ)/100 ≤ ∑ p ∈ s.erase q, 1 / (p:ℝ) := by
   intro q hq
-  have h := reciprocal_sum_of_failure hzero hgreedy (K := 3000000) (T := 32)
+  have h := reciprocal_sum_of_failure hzero hgreedy (K := 11) (T := 936)
     (N₀ := N₀) (by intro N hN; simpa using ht N hN) hs bad q hq
   norm_num at h ⊢
   linarith only [h]
@@ -1089,22 +1501,23 @@ namespace OMA.R_oeis_a363938_R1
 open OMA.S_oeis_a363938 OMA.A363938
 
 /-- Only pairs for which each prime covers all late cells within two steps
-and has lower frequency at least 1/16 remain. Both primes now lie in an
+and has lower frequency at least 1/9 remain. Both primes now lie in an
 explicit finite interval, independent of the labeling. -/
 def H1 : Prop :=
   ∀ (a : ℕ → ℕ), a 0 = 1 →
     (∀ i, 0 < i → IsLeast {v : ℕ | Eligible a i v} (a i)) →
     ∀ p q : ℕ, p.Prime → q.Prime → p ≠ q →
-      (∀ r ∈ ({p,q} : Finset ℕ), r ≤ 96000000 ∧
-        (∃ K : ℕ, ∀ i, K ≤ i → ∃ j, 2 ≤ j ∧ j < i ∧ r ∣ a j ∧
-          (Adjacent (position j) (position i) ∨ ∃ l, Adjacent (position j) (position l) ∧
+      (∀ r ∈ ({p,q} : Finset ℕ), r ≤ 100 ∧
+        (∃ K : ℕ, ∀ i, K ≤ i → ∃ j, 8 ≤ j ∧ j < i ∧ r ∣ a j ∧
+          (Adjacent (position j) (position i) ∨ ∃ l, j < l ∧ l < i ∧
+            (if r = p then q else p) ∣ a l ∧ Adjacent (position j) (position l) ∧
             Adjacent (position l) (position i))) ∧
-        ∃ C : ℕ, ∀ N : ℕ, N ≤ C + 16 * ((Finset.range N).filter (fun i => r ∣ a i)).card) →
+        ∃ C : ℕ, ∀ N : ℕ, N ≤ C + 9 * ((Finset.range N).filter (fun i => r ∣ a i)).card) →
       ∀ B : ℕ, ∃ i, B ≤ a i ∧ p ∣ a i ∧ q ∣ a i
 
 /-- For larger supports it suffices to treat the case where every proper
 subset has cofinal multiples and each complementary count passes the
-necessary five-neighbor bound. Even after removing any one prime,
+necessary two-neighbor bound. Even after removing any one prime,
 the rest must have a sufficiently large reciprocal sum. -/
 def H2 : Prop :=
   ∀ (a : ℕ → ℕ), a 0 = 1 →
@@ -1113,8 +1526,8 @@ def H2 : Prop :=
       (∀ t : Finset ℕ, t ⊂ s → ∀ B : ℕ, ∃ i, B ≤ a i ∧ ∀ q ∈ t, q ∣ a i) →
       (∀ p ∈ s, ∃ C : ℕ, ∀ N : ℕ,
         ((Finset.range N).filter (fun i => ∀ q ∈ s.erase p, q ∣ a i)).card ≤
-        C + 5 * ((Finset.range N).filter (fun i => p ∣ a i)).card) →
-      (∀ q ∈ s, (1:ℝ)/96000000 ≤ ∑ p ∈ s.erase q, 1 / (p:ℝ)) →
+        C + 2 * ((Finset.range N).filter (fun i => p ∣ a i)).card) →
+      (∀ q ∈ s, (1:ℝ)/100 ≤ ∑ p ∈ s.erase q, 1 / (p:ℝ)) →
       ∀ B : ℕ, ∃ i, B ≤ a i ∧ ∀ q ∈ s, q ∣ a i
 
 /-- A smaller label with prime support contained in a placed label's support
@@ -1156,13 +1569,13 @@ private theorem cofinal_prime_support (hpair : H1) (hextend : H2)
     apply bad
     have inv := reciprocal_sum_explicit hzero hgreedy ht
       (s := {p,q}) (by simp [hp,hq]) (by simpa using bad)
-    have bp : p ≤ 96000000 := by
+    have bp : p ≤ 100 := by
       have h := inv q (by simp)
       rw [Finset.erase_insert_of_ne hne, Finset.erase_singleton, show insert p (∅ : Finset ℕ) = {p} from rfl,
         Finset.sum_singleton] at h
       have pp : (0:ℝ) < p := by exact_mod_cast hp.pos
       exact_mod_cast (one_div_le_one_div (by norm_num) pp).mp h
-    have bq : q ≤ 96000000 := by
+    have bq : q ≤ 100 := by
       have h := inv p (by simp)
       rw [Finset.erase_insert (by simpa using hne), Finset.sum_singleton] at h
       have qq : (0:ℝ) < q := by exact_mod_cast hq.pos
@@ -1172,14 +1585,14 @@ private theorem cofinal_prime_support (hpair : H1) (hextend : H2)
     simp only [Finset.mem_insert, Finset.mem_singleton] at hr
     rcases hr with h | h <;> rw [h]
     · have h := pair_failure hzero hgreedy hp hq bad
-      exact ⟨bp, h⟩
+      exact ⟨bp, by simpa using h⟩
     · have h := pair_failure hzero hgreedy hq hp (by
         intro alt
         apply bad
         intro b
         obtain ⟨i,hi,hq',hp'⟩ := alt b
         exact ⟨i,hi,hp',hq'⟩)
-      exact ⟨bq, h⟩
+      exact ⟨bq, by simpa only [if_neg hne.symm] using h⟩
   revert hprime B
   induction s using Finset.strongInductionOn with
   | _ s ih =>
@@ -1189,7 +1602,7 @@ private theorem cofinal_prime_support (hpair : H1) (hextend : H2)
       apply bad
       exact hextend a hzero hgreedy s hprime large
         (fun t ht => ih t ht (fun p hp => hprime p (ht.1 hp)))
-        (extension_failure hzero hgreedy hprime bad)
+        (extension_failure hzero hgreedy hprime (by omega) bad)
         (reciprocal_sum_explicit hzero hgreedy ht hprime bad)
     intro B
     by_cases ht : s.card = 2

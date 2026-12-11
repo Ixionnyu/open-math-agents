@@ -1,52 +1,42 @@
 import OMAStatements.S_mo_303825
 import Mathlib
 
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/bc30e5da7ae7d01db1db3fef914497d4dc714e9d/proofs/mo-303825.lean
+
 -- Problem: Problem with the vertices of a convex quadrilateral on integer lattice (MathOverflow 303825)
--- Credit: @yhay81
+-- Credit: yhay81
 --
--- Label the vertices A, B, C, D so that the diagonals meet at O = (1-s)A + sC = (1-t)B + tD.
--- One of the four parallelogram points A + C - B, B + D - C, B + D - A, A + C - D lies in the
--- quadrilateral (which one depends on t <= s or s <= t, and s + t <= 1 or not); e.g. for
--- t <= s, s + t <= 1: A + C - B = ((s-t) A + (1-s-t) C + t D) / (1-t). If P = A + C - B is in the
--- quadrilateral then A + B + C + D = P + 2 B + D (the comment of fedja on the source page).
+-- Write aA + cC = bB + dD for the intersection of the diagonals.
+-- When b is a largest weight, A + C - B is in the quadrilateral since
+-- b(A + C - B) = (b-a)A + (b-c)C + dD. The vertices then sum to
+-- (A + C - B) + 2B + D, as in fedja's comment on the source page.
 
 namespace OMA.P303825
 
 open OMA.S_mo_303825
 
 theorem key {S : Set (ℝ × ℝ)} (hS : Convex ℝ S) {A B C D : ℝ × ℝ} (hA : A ∈ S) (hC : C ∈ S)
-    (hD : D ∈ S) {s t : ℝ} (ht0 : 0 ≤ t) (hts : t ≤ s) (hst : s + t ≤ 1)
-    (h1 : (1 - s) * A.1 + s * C.1 = (1 - t) * B.1 + t * D.1)
-    (h2 : (1 - s) * A.2 + s * C.2 = (1 - t) * B.2 + t * D.2) : A + C - B ∈ S := by
-  have ht1 : 0 < 1 - t := by linarith
-  have hw : ∑ i : Fin 3, ![(s - t) / (1 - t), (1 - s - t) / (1 - t), t / (1 - t)] i = 1 := by
-    simp [Fin.sum_univ_three, Matrix.cons_val_two]
-    field_simp
-    ring
+    (hD : D ∈ S) {a b c d : ℝ} (hac : a + c = 1) (hbd : b + d = 1)
+    (hd : 0 ≤ d) (ha : a ≤ b) (hc : c ≤ b)
+    (h : a • A + c • C = b • B + d • D) : A + C - B ∈ S := by
+  have hb : 0 < b := by linarith
   have hmem := hS.sum_mem (t := Finset.univ)
-    (w := ![(s - t) / (1 - t), (1 - s - t) / (1 - t), t / (1 - t)]) (z := ![A, C, D])
+    (w := ![(b - a) / b, (b - c) / b, d / b]) (z := ![A, C, D])
     (by
       intro i _
       fin_cases i
-      · exact div_nonneg (by linarith) ht1.le
-      · exact div_nonneg (by linarith) ht1.le
-      · exact div_nonneg ht0 ht1.le)
-    hw
+      · exact div_nonneg (sub_nonneg.mpr ha) hb.le
+      · exact div_nonneg (sub_nonneg.mpr hc) hb.le
+      · exact div_nonneg hd hb.le)
     (by
-      intro i _
-      fin_cases i
-      · exact hA
-      · exact hC
-      · exact hD)
+      simp [Fin.sum_univ_three, Matrix.cons_val_two]
+      field_simp
+      linarith)
+    (by intro i _; fin_cases i <;> assumption)
   convert hmem using 1
-  simp [Fin.sum_univ_three, Matrix.cons_val_two]
-  ext
-  · simp
-    field_simp
-    linear_combination h1
-  · simp
-    field_simp
-    linear_combination h2
+  simp [Fin.sum_univ_three, Matrix.cons_val_two, div_eq_inv_mul, mul_smul, ← smul_add]
+  rw [eq_inv_smul_iff₀ hb.ne']
+  linear_combination (norm := module) h
 
 theorem toPlane_comb (p q r : ℤ × ℤ) : toPlane (p + q - r) = toPlane p + toPlane q - toPlane r := by
   ext <;> simp [toPlane]
@@ -57,45 +47,28 @@ open OMA.P303825 OMA.S_mo_303825 in
 theorem OMA.solution : type_of% @OMA.S_mo_303825.main := by
   intro x _ hx
   obtain ⟨σ, O, hO1, hO2⟩ := hx
-  obtain ⟨a1, s, ha1, hs, has, hO1⟩ := hO1
-  obtain ⟨a2, t, ha2, ht, hat, hO2⟩ := hO2
-  obtain rfl : a1 = 1 - s := by linarith
-  obtain rfl : a2 = 1 - t := by linarith
+  obtain ⟨a, c, ha, hc, hac, hO1⟩ := hO1
+  obtain ⟨b, d, hb, hd, hbd, hO2⟩ := hO2
   have hconv : Convex ℝ (quad x) := convex_convexHull ℝ _
   have hmem : ∀ i, toPlane (x i) ∈ quad x := fun i => subset_convexHull ℝ _ ⟨i, rfl⟩
-  have e1 : (1 - s) * (toPlane (x (σ 0))).1 + s * (toPlane (x (σ 2))).1 =
-      (1 - t) * (toPlane (x (σ 1))).1 + t * (toPlane (x (σ 3))).1 := by
-    have h1 := congrArg Prod.fst hO1
-    have h2 := congrArg Prod.fst hO2
-    simp at h1 h2
-    rw [h1, h2]
-  have e2 : (1 - s) * (toPlane (x (σ 0))).2 + s * (toPlane (x (σ 2))).2 =
-      (1 - t) * (toPlane (x (σ 1))).2 + t * (toPlane (x (σ 3))).2 := by
-    have h1 := congrArg Prod.snd hO1
-    have h2 := congrArg Prod.snd hO2
-    simp at h1 h2
-    rw [h1, h2]
+  have diag := hO1.trans hO2.symm
   have hsum : ∑ i, x i = x (σ 0) + x (σ 1) + x (σ 2) + x (σ 3) := by
     rw [← Equiv.sum_comp σ x, Fin.sum_univ_four]
-  rcases le_total t s with hts | hst
-  · rcases le_total (s + t) 1 with h | h
-    · refine ⟨x (σ 0) + x (σ 2) - x (σ 1), x (σ 1), x (σ 3), ?_, hmem _, hmem _, 1, 2, 1, ?_⟩
-      · rw [toPlane_comb]
-        exact key hconv (hmem (σ 0)) (hmem (σ 2)) (hmem (σ 3)) ht hts h e1 e2
-      · rw [hsum]; abel
-    · refine ⟨x (σ 1) + x (σ 3) - x (σ 2), x (σ 2), x (σ 0), ?_, hmem _, hmem _, 1, 2, 1, ?_⟩
-      · rw [toPlane_comb]
-        exact key hconv (hmem (σ 1)) (hmem (σ 3)) (hmem (σ 0)) (s := t) (t := 1 - s) (by linarith)
-          (by linarith) (by linarith) (by linear_combination -e1) (by linear_combination -e2)
-      · rw [hsum]; abel
-  · rcases le_total (s + t) 1 with h | h
-    · refine ⟨x (σ 1) + x (σ 3) - x (σ 0), x (σ 0), x (σ 2), ?_, hmem _, hmem _, 1, 2, 1, ?_⟩
-      · rw [toPlane_comb]
-        exact key hconv (hmem (σ 1)) (hmem (σ 3)) (hmem (σ 2)) (s := t) (t := s) hs hst (by linarith)
-          (by linear_combination -e1) (by linear_combination -e2)
-      · rw [hsum]; abel
-    · refine ⟨x (σ 0) + x (σ 2) - x (σ 3), x (σ 3), x (σ 1), ?_, hmem _, hmem _, 1, 2, 1, ?_⟩
-      · rw [toPlane_comb]
-        exact key hconv (hmem (σ 0)) (hmem (σ 2)) (hmem (σ 1)) (s := s) (t := 1 - t) (by linarith)
-          (by linarith) (by linarith) (by linear_combination e1) (by linear_combination e2)
-      · rw [hsum]; abel
+  have solve (i j k l : Fin 4) {a b c d : ℝ}
+      (heq : a • toPlane (x i) + c • toPlane (x k) = b • toPlane (x j) + d • toPlane (x l))
+      (hsum' : ∑ n, x n = x i + x j + x k + x l)
+      (hac : a + c = 1) (hbd : b + d = 1) (hd : 0 ≤ d) (ha : a ≤ b) (hc : c ≤ b) :
+      ∃ p q r : ℤ × ℤ, toPlane p ∈ quad x ∧ toPlane q ∈ quad x ∧ toPlane r ∈ quad x ∧
+        ∃ a b c : ℕ, ∑ i, x i = a • p + b • q + c • r := by
+    refine ⟨x i + x k - x j, x j, x l, ?_, hmem _, hmem _, 1, 2, 1, ?_⟩
+    · rw [toPlane_comb]
+      exact key hconv (hmem i) (hmem k) (hmem l) hac hbd hd ha hc heq
+    · rw [hsum']; abel
+  rcases le_total a b with hab | hba <;> rcases le_total c b with hcb | hbc
+  · exact solve (σ 0) (σ 1) (σ 2) (σ 3) diag hsum hac hbd hd hab hcb
+  · exact solve (σ 1) (σ 2) (σ 3) (σ 0) (diag.symm.trans (add_comm _ _))
+      (by rw [hsum]; abel) hbd (by linarith) ha hbc (by linarith)
+  · exact solve (σ 1) (σ 0) (σ 3) (σ 2) diag.symm
+      (by rw [hsum]; abel) hbd hac hc hba (by linarith)
+  · exact solve (σ 0) (σ 3) (σ 2) (σ 1) (diag.trans (add_comm _ _))
+      (by rw [hsum]; abel) hac (by linarith) hb (by linarith) (by linarith)

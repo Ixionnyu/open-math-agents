@@ -1,6 +1,8 @@
 import OMAStatements.S_mo_185388
 import Mathlib
 
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/25b23c5fd046474bb5f8e9aef2f8b289df4f3b10/proofs/mo-185388.lean
+
 namespace OMA.W214
 open OMA.S_mo_185388
 
@@ -16,20 +18,16 @@ end OMA.W214
 
 open OMA.S_mo_185388 in
 theorem OMA.solution : type_of% @OMA.S_mo_185388.main := by
-  refine ⟨fun t => ⟨?_, ?_, ?_, ?_⟩, fun t => ?_⟩
-  · have h2 : HasDerivAt (fun s : ℝ => 2 * s) (2 * 1) t := (hasDerivAt_id' t).const_mul 2
-    have key := ((Real.hasDerivAt_cos t).add h2.cos).add_const 1
-    exact key.congr_deriv (by simp only [x1]; ring)
-  · have h2 : HasDerivAt (fun s : ℝ => 2 * s) (2 * 1) t := (hasDerivAt_id' t).const_mul 2
-    have key := (Real.hasDerivAt_sin t).add h2.sin
-    exact key.congr_deriv (by simp only [y1]; ring)
-  · have h2 : HasDerivAt (fun s : ℝ => 2 * s) (2 * 1) t := (hasDerivAt_id' t).const_mul 2
-    have key := (Real.hasDerivAt_sin t).neg.sub (h2.sin.const_mul 2)
-    exact key.congr_deriv (by simp only [x2]; ring)
-  · have h2 : HasDerivAt (fun s : ℝ => 2 * s) (2 * 1) t := (hasDerivAt_id' t).const_mul 2
-    have key := (Real.hasDerivAt_cos t).add (h2.cos.const_mul 2)
-    exact key.congr_deriv (by simp only [y2]; ring)
-  · rw [OMA.W214.hS, OMA.W214.hD]
+  constructor
+  · intro t
+    have h2 : HasDerivAt (fun s : ℝ => 2 * s) (2 * 1) t := (hasDerivAt_id' t).const_mul 2
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · exact (((Real.hasDerivAt_cos t).add h2.cos).add_const 1).congr_deriv (by simp only [x1]; ring)
+    · exact ((Real.hasDerivAt_sin t).add h2.sin).congr_deriv (by simp only [y1]; ring)
+    · exact ((Real.hasDerivAt_sin t).neg.sub (h2.sin.const_mul 2)).congr_deriv (by simp only [x2]; ring)
+    · exact ((Real.hasDerivAt_cos t).add (h2.cos.const_mul 2)).congr_deriv (by simp only [y2]; ring)
+  · intro t
+    rw [OMA.W214.hS, OMA.W214.hD]
     have hc := Real.neg_one_le_cos t
     have hSpos : (0:ℝ) < 5 + 4 * Real.cos t := by linarith
     have hDpos : (0:ℝ) < 9 + 6 * Real.cos t := by linarith
@@ -38,15 +36,6 @@ theorem OMA.solution : type_of% @OMA.S_mo_185388.main := by
         (5 + 4 * Real.cos t) * Real.sqrt (5 + 4 * Real.cos t) := by
       rw [Real.sqrt_eq_rpow, show (3 / 2 : ℝ) = 1 + 1 / 2 by norm_num,
         Real.rpow_add hSpos, Real.rpow_one]
-    rw [hr, abs_of_pos hDpos, div_eq_iff hDpos.ne']
-    constructor
-    · intro h
-      have : (2 * (5 + 4 * Real.cos t) - (9 + 6 * Real.cos t)) * Real.sqrt (5 + 4 * Real.cos t) = 0 := by
-        linarith
-      rcases mul_eq_zero.mp this with h' | h'
-      · linarith
-      · linarith
-    · intro h
-      have : 2 * (5 + 4 * Real.cos t) = 9 + 6 * Real.cos t := by rw [h]; ring
-      rw [← this]; ring
-
+    rw [hr, abs_of_pos hDpos, div_eq_iff hDpos.ne', ← mul_assoc, mul_comm (Real.sqrt _),
+      mul_left_inj' hsq.ne']
+    constructor <;> intro h <;> linarith

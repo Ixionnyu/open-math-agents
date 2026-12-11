@@ -1,73 +1,46 @@
 import OMAStatements.S_mo_339499
 
-/-!
-Proof. Take K = ℚ, B the 2 × 2 rational matrices, A the upper triangular ones and f the inclusion.
-Both algebras are finite-dimensional and f is not surjective. This is a standard example of a ring
-epimorphism that is not surjective.
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/fed25fef9d3f908a27d7e318c88682d610854df7/proofs/mo-339499.lean
 
-f is a ring epimorphism: let g, h : B → C agree on A, and write E_ij for the matrix units. Then
-  g(E21) = g(E21) g(E11) = g(E21) h(E12) h(E21) = g(E21 E12) h(E21) = h(E22) h(E21) = h(E21),
-using E21 = E21 E11, E11 = E12 E21, E21 E12 = E22, E22 E21 = E21 and that E11, E12, E22 are upper
-triangular. Every matrix M is U + c E21 with U upper triangular and c the scalar matrix of the
-entry M_21, so g(M) = h(M).
--/
+open Matrix
 
-/-- The upper triangular `2 × 2` rational matrices. -/
-def upper : Subalgebra ℚ (Matrix (Fin 2) (Fin 2) ℚ) where
+private abbrev Mat := Matrix (Fin 2) (Fin 2) ℚ
+
+private def upper : Subalgebra ℚ Mat where
   carrier := {M | M 1 0 = 0}
   mul_mem' := by
     intro a b ha hb
-    show (a * b) 1 0 = 0
-    simp [Matrix.mul_apply, Fin.sum_univ_two, show a 1 0 = 0 from ha, show b 1 0 = 0 from hb]
+    change (a * b) 1 0 = 0
+    simp [mul_apply, Fin.sum_univ_two, show a 1 0 = 0 from ha, show b 1 0 = 0 from hb]
   add_mem' := by
     intro a b ha hb
-    show (a + b) 1 0 = 0
+    change (a + b) 1 0 = 0
     simp [show a 1 0 = 0 from ha, show b 1 0 = 0 from hb]
   algebraMap_mem' := by
     intro r
-    show (algebraMap ℚ (Matrix (Fin 2) (Fin 2) ℚ) r) 1 0 = 0
-    simp [Matrix.algebraMap_matrix_apply]
-
-theorem upper_epi (C : Type) [Ring C] (g h : Matrix (Fin 2) (Fin 2) ℚ →+* C)
-    (hgh : g.comp (upper.val : upper →+* Matrix (Fin 2) (Fin 2) ℚ) =
-      h.comp (upper.val : upper →+* Matrix (Fin 2) (Fin 2) ℚ)) : g = h := by
-  have key : ∀ U : Matrix (Fin 2) (Fin 2) ℚ, U 1 0 = 0 → g U = h U := fun U hU => by
-    simpa using congrArg (fun φ : upper →+* C => φ ⟨U, hU⟩) hgh
-  have a1 : (!![0, 0; 1, 0] : Matrix (Fin 2) (Fin 2) ℚ) = !![0, 0; 1, 0] * !![1, 0; 0, 0] := by
-    simp
-  have a2 : (!![1, 0; 0, 0] : Matrix (Fin 2) (Fin 2) ℚ) = !![0, 1; 0, 0] * !![0, 0; 1, 0] := by
-    simp
-  have a3 : (!![0, 0; 0, 1] : Matrix (Fin 2) (Fin 2) ℚ) = !![0, 0; 1, 0] * !![0, 1; 0, 0] := by
-    simp
-  have a4 : (!![0, 0; 1, 0] : Matrix (Fin 2) (Fin 2) ℚ) = !![0, 0; 0, 1] * !![0, 0; 1, 0] := by
-    simp
-  have k11 := key !![1, 0; 0, 0] (by simp)
-  have k12 := key !![0, 1; 0, 0] (by simp)
-  have k22 := key !![0, 0; 0, 1] (by simp)
-  have e21 : g !![0, 0; 1, 0] = h !![0, 0; 1, 0] := by
-    calc g !![0, 0; 1, 0] = g !![0, 0; 1, 0] * g !![1, 0; 0, 0] := by rw [← map_mul, ← a1]
-      _ = g !![0, 0; 1, 0] * (h !![0, 1; 0, 0] * h !![0, 0; 1, 0]) := by
-          rw [k11, ← map_mul, ← a2]
-      _ = g !![0, 0; 1, 0] * g !![0, 1; 0, 0] * h !![0, 0; 1, 0] := by rw [← k12, mul_assoc]
-      _ = h !![0, 0; 0, 1] * h !![0, 0; 1, 0] := by rw [← map_mul, ← a3, k22]
-      _ = h !![0, 0; 1, 0] := by rw [← map_mul, ← a4]
-  refine RingHom.ext fun M => ?_
-  have hM : M = (M - algebraMap ℚ (Matrix (Fin 2) (Fin 2) ℚ) (M 1 0) * !![0, 0; 1, 0]) +
-      algebraMap ℚ (Matrix (Fin 2) (Fin 2) ℚ) (M 1 0) * !![0, 0; 1, 0] := by
-    simp
-  have hU : (M - algebraMap ℚ (Matrix (Fin 2) (Fin 2) ℚ) (M 1 0) * !![0, 0; 1, 0] :
-      Matrix (Fin 2) (Fin 2) ℚ) 1 0 = 0 := by
-    simp [Matrix.algebraMap_matrix_apply, Matrix.mul_apply]
-  have hD : (algebraMap ℚ (Matrix (Fin 2) (Fin 2) ℚ) (M 1 0)) 1 0 = 0 := by
-    simp [Matrix.algebraMap_matrix_apply]
-  rw [hM, map_add, map_add, map_mul, map_mul, e21, key _ hU, key _ hD]
+    change (algebraMap ℚ Mat r) 1 0 = 0
+    simp [Mat, algebraMap_matrix_apply]
 
 theorem OMA.solution : type_of% @OMA.S_mo_339499.main := by
   intro H
-  have hs := H ℚ upper (Matrix (Fin 2) (Fin 2) ℚ) upper.val upper_epi
-  obtain ⟨⟨U, hU⟩, hUe⟩ := hs !![0, 0; 1, 0]
-  have h0 : U 1 0 = 0 := hU
-  have h1 : U 1 0 = 1 := by
-    rw [show U = _ from hUe]
-    simp
-  simp [h0] at h1
+  have hs : Function.Surjective upper.val := by
+    apply H ℚ upper Mat
+    intro C _ g h agree
+    have key (U : Mat) (hU : U 1 0 = 0) : g U = h U :=
+      RingHom.congr_fun agree ⟨U, hU⟩
+    refine RingHom.ext fun M => ?_
+    -- Matrices with zero first column still have zero first column after left multiplication.
+    have col (U : Mat) (h₀ : U 0 0 = 0) (h₁ : U 1 0 = 0) : g M * h U = h M * h U := by
+      rw [← key U h₁, ← map_mul, key (M * U) (by simp [mul_apply, Fin.sum_univ_two, h₀, h₁]),
+        map_mul, key U h₁]
+    -- E₁₂ and E₂₂ generate the whole ring as a right ideal.
+    have one : (!![0,1;0,0] * !![0,0;1,0] + !![0,0;0,1] : Mat) = 1 := by
+      ext i j
+      fin_cases i <;> fin_cases j <;> simp
+    have eq : g M * h 1 = h M * h 1 := by
+      rw [← one, map_add, map_mul, mul_add, mul_add, ← mul_assoc, ← mul_assoc,
+        col !![0,1;0,0] rfl rfl, col !![0,0;0,1] rfl rfl]
+    simpa using eq
+  obtain ⟨U, hU⟩ := hs !![0,0;1,0]
+  have z : upper.val U 1 0 = 0 := U.property
+  simp [hU] at z

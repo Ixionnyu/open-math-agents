@@ -1,103 +1,70 @@
 import OMAStatements.S_mo_471586
-import Mathlib
 
-namespace P471586
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/fed25fef9d3f908a27d7e318c88682d610854df7/proofs/mo-471586.lean
 
-def PRep (m : ℕ) : Prop :=
-  ∃ K : Finset ℕ, (∀ k ∈ K, (k + 1) * (k + 2) ≤ 2 * m) ∧ 2 * m = ∑ k ∈ K, (k + 1) * (k + 2)
+open Finset
 
-def findRep : ℕ → ℕ → Option (List ℕ)
-  | 0, _ => some []
-  | t, 0 => if t = 2 then some [0] else none
-  | t, k + 1 =>
-    let p := (k + 2) * (k + 3)
-    if p ≤ t then
-      match findRep (t - p) k with
-      | some L => some ((k + 1) :: L)
-      | none => findRep t k
-    else findRep t k
+-- As in the previous proof, raise selected bases from exponent one to two.
+-- Eight bases already cover an interval wide enough for successive translates
+-- by the next increment to overlap.
+private theorem increments (m : ℕ) (hm : 8 ≤ m) (d : ℕ)
+    (lo : 68 ≤ d) (hi : d ≤ 68 + (m+1)*(m+2)) (even : d % 2 = 0) :
+    ∃ K ⊆ range m, d = ∑ k ∈ K, (k+1)*(k+2) := by
+  induction m, hm using Nat.le_induction generalizing d with
+  | base =>
+    have base : ∀ t ∈ Icc 68 158, t % 2 = 0 →
+        ∃ K ∈ (range 8).powerset, t = ∑ k ∈ K, (k+1)*(k+2) := by decide +kernel
+    obtain ⟨K,hK,e⟩ := base d (mem_Icc.mpr ⟨lo, hi⟩) even
+    exact ⟨K, mem_powerset.mp hK, e⟩
+  | succ m hm ih =>
+    have sub : range m ⊆ range (m+1) := range_mono (by omega)
+    by_cases h : d ≤ 68 + (m+1)*(m+2)
+    · obtain ⟨K,hK,e⟩ := ih d lo h even
+      exact ⟨K, hK.trans sub, e⟩
+    change d ≤ 68 + (m+2)*(m+3) at hi
+    have hinc : (m+2)*(m+3) ≤ 2*((m+1)*(m+2)) := by nlinarith
+    have he : ((m+1)*(m+2)) % 2 = 0 := Nat.even_iff.mp (Nat.even_mul_succ_self (m+1))
+    obtain ⟨K,hK,e⟩ := ih (d-(m+1)*(m+2)) (by omega) (by omega) (by omega)
+    have hn : m ∉ K := fun h => (Nat.lt_irrefl m) (mem_range.mp (hK h))
+    exact ⟨insert m K, insert_subset (mem_range.mpr (by omega)) (hK.trans sub),
+      by rw [sum_insert hn, ← e]; omega⟩
 
-lemma rep_all : ∀ m, 34 ≤ m → PRep m := by
-  have hbase : ∀ m ∈ Finset.Icc 34 78,
-      let K := ((findRep (2 * m) 11).getD []).toFinset
-      (∀ k ∈ K, (k + 1) * (k + 2) ≤ 2 * m) ∧ 2 * m = ∑ k ∈ K, (k + 1) * (k + 2) := by
-    decide +kernel
-  intro m
-  induction m using Nat.strong_induction_on with
-  | _ m ih =>
-    intro hm
-    by_cases hb : m ≤ 78
-    · exact ⟨_, (hbase m (Finset.mem_Icc.mpr ⟨hm, hb⟩)).1,
-        (hbase m (Finset.mem_Icc.mpr ⟨hm, hb⟩)).2⟩
-    have hex : ∃ k, 2 * (m - 34) < (k + 2) * (k + 3) := ⟨m, by
-      have : 2 * (m - 34) ≤ 2 * m := by omega
-      nlinarith⟩
-    set k := Nat.find hex
-    have hk1 : 2 * (m - 34) < (k + 2) * (k + 3) := Nat.find_spec hex
-    have hk8 : 8 ≤ k := by
-      by_contra! h
-      have : (k + 2) * (k + 3) ≤ 9 * 10 := Nat.mul_le_mul (by omega) (by omega)
-      omega
-    have hk2 : (k + 1) * (k + 2) ≤ 2 * (m - 34) := by
-      simpa [show k - 1 + 2 = k + 1 by omega, show k - 1 + 3 = k + 2 by omega] using
-        Nat.find_min hex (show k - 1 < k by omega)
-    let t := (k + 1) * (k + 2) / 2
-    have ht : (k + 1) * (k + 2) = 2 * t :=
-      (Nat.two_mul_div_two_of_even (Nat.even_mul_succ_self (k + 1))).symm
-    have h9 : 9 * (k + 2) ≤ (k + 1) * (k + 2) := Nat.mul_le_mul_right _ (by omega)
-    have he3 : (k + 2) * (k + 3) = (k + 1) * (k + 2) + 2 * (k + 2) := by ring
-    obtain ⟨K, hK1, hK2⟩ := ih (m - t) (by omega) (by omega)
-    have hkK : k ∉ K := fun hkm => by have := hK1 k hkm; omega
-    refine ⟨insert k K, fun i hi => ?_, by rw [Finset.sum_insert hkK, ← hK2]; omega⟩
-    rcases Finset.mem_insert.mp hi with rfl | hi
-    · omega
-    · have := hK1 i hi; omega
-
-def Fsum (c : ℕ) : ℕ := ∑ k ∈ Finset.range (c + 1), (k + 2)
-
-lemma Fsum_two (c : ℕ) : 2 * Fsum c = (c + 1) * (c + 4) := by
-  induction c with
-  | zero => rfl
-  | succ c ih => unfold Fsum at ih ⊢; rw [Finset.sum_range_succ, mul_add, ih]; ring
-
-end P471586
-
-open P471586 in
+-- Increasing the prefix length by four preserves parity, so choose the
+-- longest such prefix leaving at least 68 for the increments.
 theorem OMA.solution : type_of% @OMA.S_mo_471586.main := by
-  refine ⟨300, fun a ha => ?_⟩
-  have hex : ∃ c, a < Fsum (c + 1) + 68 := ⟨a, by have := Fsum_two (a + 1); nlinarith⟩
-  set c := Nat.find hex with hc
-  have hc1 : a < Fsum (c + 1) + 68 := Nat.find_spec hex
-  have hc10 : 10 ≤ c := by
-    by_contra! h
-    have h2 := Fsum_two (c + 1)
-    have h3 : (c + 1 + 1) * (c + 1 + 4) ≤ 11 * 14 := Nat.mul_le_mul (by omega) (by omega)
-    omega
-  have hc0 : Fsum c + 68 ≤ a := by
-    simpa [show c - 1 + 1 = c by omega] using Nat.find_min hex (show c - 1 < c by omega)
-  have fs (n : ℕ) : Fsum (n + 1) = Fsum n + (n + 3) := Finset.sum_range_succ _ _
-  have f1 := fs (c - 1); have f2 := fs (c - 2); have f0 := fs c
-  rw [show c - 1 + 1 = c by omega] at f1
-  rw [show c - 2 + 1 = c - 1 by omega] at f2
-  obtain ⟨c', hc'1, hc'2, hc'3, hc'4, hc'5⟩ : ∃ c', c ≤ c' + 2 ∧ c' ≤ c ∧ Fsum c' + 68 ≤ a ∧
-      a - Fsum c' < 3 * c + 74 ∧ (a - Fsum c') % 2 = 0 := by
-    by_cases p0 : (a - Fsum c) % 2 = 0
-    · exact ⟨c, by omega, le_rfl, hc0, by omega, p0⟩
-    by_cases p1 : (a - Fsum (c - 1)) % 2 = 0
-    · exact ⟨c - 1, by omega, by omega, by omega, by omega, p1⟩
-    · exact ⟨c - 2, by omega, by omega, by omega, by omega, by omega⟩
-  obtain ⟨K, hK1, hK2⟩ := rep_all ((a - Fsum c') / 2) (by omega)
-  have hKsub : K ⊆ Finset.range (c' + 1) := fun k hk => Finset.mem_range.mpr <| by
-    by_contra! hcon
-    have := hK1 k hk
-    have : c * (c + 1) ≤ (c' + 2) * (c' + 3) := Nat.mul_le_mul (by omega) (by omega)
-    have : 10 * (c + 1) ≤ c * (c + 1) := Nat.mul_le_mul_right _ hc10
-    have : (c' + 2) * (c' + 3) ≤ (k + 1) * (k + 2) := Nat.mul_le_mul (by omega) (by omega)
-    omega
-  refine ⟨c', fun k => if k ∈ K then 2 else 1, fun k _ => by dsimp only; split_ifs <;> decide, ?_⟩
-  have hterm (k : ℕ) : (k + 2) ^ (if k ∈ K then 2 else 1) =
-      (k + 2) + if k ∈ K then (k + 1) * (k + 2) else 0 := by split_ifs <;> ring
-  simp only [hterm]
-  rw [Finset.sum_add_distrib, Finset.sum_ite_mem, Finset.inter_eq_right.mpr hKsub]
-  change a = Fsum c' + _
-  omega
+  refine ⟨133, fun a ha => ?_⟩
+  let S (m : ℕ) := ∑ k ∈ range m, (k+2)
+  let M (n : ℕ) := 8 + 2*(a%2) + 4*n
+  have step (n : ℕ) : S (M (n+1)) = S (M n) + 4*M n + 14 := by
+    rw [show M (n+1) = M n + 4 by dsimp [M]; omega]
+    unfold S
+    rw [sum_range_succ, sum_range_succ, sum_range_succ, sum_range_succ]
+    ring
+  have start : S (M 0) ≤ 65 ∧ S (M 0) % 2 = a % 2 := by
+    dsimp only [M]
+    rcases (by omega : a%2=0 ∨ a%2=1) with e | e <;> rw [e] <;> decide
+  have parity (n : ℕ) : S (M n) % 2 = a % 2 := by
+    induction n with
+    | zero => exact start.2
+    | succ n ih => rw [step]; omega
+  have ex : ∃ n, a < S (M (n+1)) + 68 :=
+    ⟨a, by rw [step]; dsimp only [M]; omega⟩
+  let n := Nat.find ex
+  have small : S (M n) + 68 ≤ a := by
+    by_cases hn : n = 0
+    · rw [hn]; omega
+    simpa [Nat.sub_add_cancel (by omega : 1 ≤ n)] using
+      Nat.find_min ex (show n-1 < n by omega)
+  have big := Nat.find_spec ex
+  change a < S (M (n+1)) + 68 at big
+  rw [step] at big
+  have hm : 8 ≤ M n := by dsimp [M]; omega
+  have hw : 4*M n + 14 ≤ (M n+1)*(M n+2) := by nlinarith
+  obtain ⟨K,hK,e⟩ := increments (M n) hm (a-S (M n)) (by omega) (by omega)
+    (by have := parity n; omega)
+  refine ⟨M n - 1, fun k => if k ∈ K then 2 else 1, fun k _ => by dsimp only; split <;> decide, ?_⟩
+  have lift (k : ℕ) : (k+2) ^ (if k ∈ K then 2 else 1) =
+      k+2 + if k ∈ K then (k+1)*(k+2) else 0 := by split <;> ring
+  simp only [Nat.sub_add_cancel (by omega : 1 ≤ M n), lift]
+  rw [sum_add_distrib, sum_ite_mem, inter_eq_right.mpr hK, ← e]
+  exact (Nat.add_sub_of_le (by omega : S (M n) ≤ a)).symm

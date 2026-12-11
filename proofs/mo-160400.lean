@@ -1,28 +1,40 @@
 import OMAStatements.S_mo_160400
 
-open OMA.S_mo_160400
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/fed25fef9d3f908a27d7e318c88682d610854df7/proofs/mo-160400.lean
 
-private def m0 (z : Sym2 (Fin 5)) : ℕ :=
-  if z = s(0, 1) then 1 else if z = s(0, 2) ∨ z = s(0, 3) then 2 else if z = s(0, 4) then 3 else 0
+open Finset
 
+-- On K₄ take multiplicities 1,3,2,2,2,2. Each copy then contributes five
+-- pairs of parallel edges. Every edge of the target can hold only one pair.
 theorem OMA.solution : type_of% @OMA.S_mo_160400.main := by
   classical
   intro h
-  obtain ⟨N, H, C, φ, hC, -, hmap, hsum⟩ :=
-    h 5 m0 3 (by decide) (by decide) ⟨s(0, 4), by decide⟩ ⟨s(0, 1), by decide⟩
+  let m (e : Sym2 (Fin 4)) : ℕ :=
+    if e.IsDiag then 0 else if e = s(0,1) then 1 else if e = s(0,2) then 3 else 2
+  obtain ⟨N,H,C,φ,hC,_,map,total⟩ := h 4 m 3 (by decide) (by decide)
+    ⟨s(0,2), by decide⟩ ⟨s(0,1), by decide⟩
   let E := H.edgeSet.toFinset
-  let cnt (c : Fin C) (f : Sym2 (Fin N)) (v : ℕ) :=
-    ((Finset.univ.filter (m0 · = v)).filter (Sym2.map (φ c) · = f)).card
-  have hsp (c : Fin C) (f : Sym2 (Fin N)) :
-      ∑ e ∈ Finset.univ.filter (Sym2.map (φ c) · = f), m0 e = cnt c f 1 + 2 * cnt c f 2 + 3 * cnt c f 3 := by
-    have hp : ∀ e : Sym2 (Fin 5), m0 e = (if m0 e = 1 then 1 else 0) + 2 * (if m0 e = 2 then 1 else 0) + 3 * (if m0 e = 3 then 1 else 0) := by decide
-    simp only [Finset.sum_congr rfl fun e _ => hp e, Finset.sum_add_distrib, ← Finset.mul_sum, Finset.sum_boole, Nat.cast_id, cnt, Finset.filter_comm]
-  have hf (c : Fin C) (v : ℕ) (hv : v ≠ 0) : ∑ f ∈ E, cnt c f v = (Finset.univ.filter (m0 · = v)).card :=
-    (Finset.card_eq_sum_card_fiberwise fun e he => by simpa [E] using hmap c e (by rw [Finset.mem_filter.1 he |>.2]; exact hv)).symm
-  have hle : ∑ f ∈ E, ∑ c, cnt c f 2 ≤ ∑ f ∈ E, ∑ c, cnt c f 1 := Finset.sum_le_sum fun f hf => by
-    have := hsum f (by simpa [E] using hf)
-    simp only [hsp, Finset.sum_add_distrib, ← Finset.mul_sum] at this; omega
-  rw [Finset.sum_comm, Finset.sum_comm (s := E)] at hle
-  simp only [hf _ 2 (by decide), hf _ 1 (by decide), show (Finset.univ.filter (m0 · = 2)).card = 2 by decide,
-    show (Finset.univ.filter (m0 · = 1)).card = 1 by decide, Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul] at hle
+  let F (d : ℕ) (f : Sym2 (Fin N)) := ∑ c, ∑ e with Sym2.map (φ c) e = f, m e / d
+  have count (d : ℕ) : ∑ f ∈ E, F d f = C * ∑ e, m e / d := by
+    unfold F
+    rw [sum_comm]
+    suffices ∀ c, (∑ f ∈ E, ∑ e with Sym2.map (φ c) e = f, m e / d) = ∑ e, m e / d by
+      simp [this]
+    intro c
+    rw [sum_fiberwise_eq_sum_filter]
+    refine sum_subset (filter_subset _ _) ?_
+    intro e he hn
+    have hz : m e = 0 := by
+      by_contra hne
+      exact hn (mem_filter.mpr ⟨he, by simpa [E] using map c e hne⟩)
+    simp [hz]
+  have bound : 3 * ∑ f ∈ E, F 2 f ≤ ∑ f ∈ E, F 1 f := by
+    rw [mul_sum]
+    refine sum_le_sum fun f hf => ?_
+    have ht : F 1 f = 3 := by simpa [F] using total f (by simpa [E] using hf)
+    have : 2 * F 2 f ≤ F 1 f := by
+      simp only [F, mul_sum]
+      exact sum_le_sum fun _ _ => sum_le_sum fun _ _ => by omega
+    omega
+  rw [count, count, show (∑ e, m e / 2) = 5 by decide, show (∑ e, m e / 1) = 12 by decide] at bound
   omega

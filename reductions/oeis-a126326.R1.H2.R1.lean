@@ -5,7 +5,9 @@ import OMAReductions.R_oeis_a126326_R1
    Valuations eliminate all powers for the first term of each pair. Any power hitting the
    second term must be an earlier second term raised to an exponent at least
    4271. The proof combines congruences, sharp spectral bounds and an
-   elementary separation of rational numbers. -/
+   elementary separation of rational numbers. A 2-adic lifting argument on
+   the normalized recurrence places the remaining indices in just three
+   classes modulo 48 * 2^1536, all above 2^1539. -/
 
 namespace OMA.A126326
 
@@ -1593,6 +1595,353 @@ theorem large_exponent_of_gap (i k j : ℕ) (hk : k % 48 = 13 ∨ k % 24 = 9)
     have hb₆ : 6 ∣ b := by dsimp only [b]; omega
     omega
 
+end OMA.A126326
+
+namespace OMA.A126326
+
+private theorem iterate_linear {F : ℤ × ℤ × ℤ → ℤ × ℤ × ℤ}
+    (lin : ∀ (u v : ℤ × ℤ × ℤ) (c : ℤ), F (u + c • v) = F u + c • F v)
+    (n : ℕ) (u v : ℤ × ℤ × ℤ) (c : ℤ) :
+    F^[n] (u + c • v) = F^[n] u + c • F^[n] v := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [Function.iterate_succ_apply', ih, lin]
+
+private theorem iterate_near {F : ℤ × ℤ × ℤ → ℤ × ℤ × ℤ}
+    (near : ∀ u, ∃ v, F u = u + (16:ℤ) • v) (n : ℕ) (u : ℤ × ℤ × ℤ) :
+    ∃ v, F^[n] u = u + (16:ℤ) • v := by
+  induction n with
+  | zero => exact ⟨0, by simp⟩
+  | succ n ih =>
+    obtain ⟨v,hv⟩ := ih
+    obtain ⟨w,hw⟩ := near (F^[n] u)
+    exact ⟨v+w, by rw [Function.iterate_succ_apply', hw, hv, smul_add, add_assoc]⟩
+
+private theorem triple_difference (u v : ℤ × ℤ × ℤ) (k : ℤ)
+    (hx : k ∣ v.1 - u.1) (hy : k ∣ v.2.1 - u.2.1) (hz : k ∣ v.2.2 - u.2.2) :
+    ∃ w, v = u + k • w := by
+  obtain ⟨x,hx⟩ := hx
+  obtain ⟨y,hy⟩ := hy
+  obtain ⟨z,hz⟩ := hz
+  refine ⟨(x,y,z), ?_⟩
+  ext <;> simp <;> omega
+
+/-- It suffices to check divisibility of the three columns of F − I. -/
+private theorem near_on_basis (F : ℤ × ℤ × ℤ → ℤ × ℤ × ℤ)
+    (lin : ∀ (u v : ℤ × ℤ × ℤ) (c : ℤ), F (u + c • v) = F u + c • F v)
+    (h0 : F 0 = 0)
+    (h : ∀ u ∈ ([(1,0,0), (0,1,0), (0,0,1)] : List (ℤ × ℤ × ℤ)),
+      (16 ∣ (F u).1 - u.1) ∧ (16 ∣ (F u).2.1 - u.2.1) ∧ (16 ∣ (F u).2.2 - u.2.2)) :
+    ∀ u, ∃ v, F u = u + (16:ℤ) • v := by
+  have add (u v : ℤ × ℤ × ℤ) (c : ℤ)
+      (hu : ∃ w, F u = u + (16:ℤ) • w)
+      (hv : v ∈ ([(1,0,0), (0,1,0), (0,0,1)] : List (ℤ × ℤ × ℤ))) :
+      ∃ w, F (u + c • v) = u + c • v + (16:ℤ) • w := by
+    obtain ⟨x,hx⟩ := hu
+    obtain ⟨a,b,d⟩ := h v hv
+    obtain ⟨y,hy⟩ := triple_difference v (F v) 16 a b d
+    refine ⟨x + c • y, ?_⟩
+    rw [lin, hx, hy]
+    ext <;> simp <;> ring
+  rintro ⟨x,y,z⟩
+  have e1 := add 0 (1,0,0) x ⟨0,by simp [h0]⟩ (by decide)
+  have e2 := add _ (0,1,0) y e1 (by decide)
+  have e3 := add _ (0,0,1) z e2 (by decide)
+  have eq : (0 : ℤ × ℤ × ℤ) + x • ((1,0,0) : ℤ × ℤ × ℤ) + y • ((0,1,0) : ℤ × ℤ × ℤ) +
+      z • ((0,0,1) : ℤ × ℤ × ℤ) = (x,y,z) := by ext <;> simp
+  rwa [eq] at e3
+
+/-- For every dyadic length the displacement vector gains a power of two,
+and the projected displacement gains exactly that power. -/
+private theorem dyadic_step (B : ℤ × ℤ × ℤ → ℤ × ℤ × ℤ) (z : ℤ × ℤ × ℤ)
+    (proj : ℤ × ℤ × ℤ → ℤ) (e : ℕ) (he : e ≤ 8)
+    (lin : ∀ (u v : ℤ × ℤ × ℤ) (c : ℤ), B (u + c • v) = B u + c • B v)
+    (near : ∀ u, ∃ v, B u = u + (16:ℤ) • v)
+    (hp : ∀ (u v : ℤ × ℤ × ℤ) (c : ℤ), proj (u + c • v) = proj u + c * proj v)
+    (hz : ∃ v, B z = z + (64:ℤ) • v)
+    (hd : (proj (B z) - proj z) % 2^(e+1) = 2^e) (s : ℕ) :
+    (∃ v, B^[2^s] z = z + ((2:ℤ)^(s+6)) • v) ∧
+    ∃ c : ℤ, proj (B^[2^s] z) - proj z = 2^(e+s) * (2*c+1) := by
+  induction s with
+  | zero =>
+    simp only [pow_zero, Function.iterate_one, Nat.zero_add, Nat.add_zero]
+    refine ⟨hz, (proj (B z) - proj z) / 2^(e+1), ?_⟩
+    have eq := Int.emod_add_mul_ediv (proj (B z) - proj z) (2^(e+1))
+    rw [hd, pow_succ] at eq
+    rw [pow_succ]
+    linear_combination -eq
+  | succ s ih =>
+    obtain ⟨⟨v,hv⟩,c,hc⟩ := ih
+    obtain ⟨w,hw⟩ := iterate_near near (2^s) v
+    have dbl : B^[2^(s+1)] z = B^[2^s] z + ((2:ℤ)^(s+6)) • (v + (16:ℤ) • w) := by
+      rw [pow_succ, Nat.mul_two, Function.iterate_add_apply]
+      exact (congrArg (B^[2^s]) hv).trans ((iterate_linear lin (2^s) _ _ _).trans (by rw [hw]))
+    constructor
+    · refine ⟨v + (8:ℤ) • w, ?_⟩
+      rw [dbl, hv, show s+1+6 = s+6+1 by omega, pow_succ]
+      ext <;> simp <;> ring
+    · refine ⟨c + 2^(8-e) * proj w, ?_⟩
+      have fac : (2:ℤ)^(s+6) * 16 = 2^(e+s) * 4 * 2^(8-e) := by
+        rw [show (16:ℤ) = 2^4 by norm_num, show (4:ℤ) = 2^2 by norm_num,
+          ← pow_add, ← pow_add, ← pow_add, show s+6+4 = e+s+2+(8-e) by omega]
+      rw [dbl, hp, hp, ← Nat.add_assoc e s 1, pow_succ]
+      have hvp : (2:ℤ)^(s+6) * proj v = 2^(e+s) * (2*c+1) := by
+        rw [hv,hp] at hc
+        linear_combination hc
+      linear_combination hc + hvp + proj w * fac
+
+/-- The selected coordinate can vanish modulo 2^(e+m) on at most one
+residue class of iteration counts modulo 2^m. -/
+private theorem progression_unique_of_near (B : ℤ × ℤ × ℤ → ℤ × ℤ × ℤ)
+    (z : ℤ × ℤ × ℤ) (proj : ℤ × ℤ × ℤ → ℤ) (e : ℕ) (he : e ≤ 8)
+    (lin : ∀ (u v : ℤ × ℤ × ℤ) (c : ℤ), B (u + c • v) = B u + c • B v)
+    (near : ∀ u, ∃ v, B u = u + (16:ℤ) • v)
+    (hp : ∀ (u v : ℤ × ℤ × ℤ) (c : ℤ), proj (u + c • v) = proj u + c * proj v)
+    (hz : ∃ v, B z = z + (64:ℤ) • v)
+    (hd : (proj (B z) - proj z) % 2^(e+1) = 2^e) :
+    ∀ m a b : ℕ, (2:ℤ)^(e+m) ∣ proj (B^[a] z) → (2:ℤ)^(e+m) ∣ proj (B^[b] z) →
+      a % 2^m = b % 2^m := by
+  have step (s a : ℕ) : ∃ c : ℤ,
+      proj (B^[a+2^s] z) - proj (B^[a] z) = 2^(e+s) * (2*c+1) := by
+    obtain ⟨⟨v,hv⟩,c,hc⟩ := dyadic_step B z proj e he lin near hp hz hd s
+    obtain ⟨w,hw⟩ := iterate_near near a v
+    refine ⟨c + 2^(9-e) * proj w, ?_⟩
+    have fac : (2:ℤ)^(s+6) * 16 = 2^(e+s) * 2 * 2^(9-e) := by
+      rw [show (16:ℤ) = 2^4 by norm_num, ← pow_succ, ← pow_add, ← pow_add,
+        show s+6+4 = e+s+1+(9-e) by omega]
+    rw [hv, hp] at hc
+    rw [Function.iterate_add_apply, hv, iterate_linear lin, hw, hp, hp]
+    linear_combination hc + proj w * fac
+  have gap (s a t : ℕ) : ∃ c : ℤ,
+      proj (B^[a+t*2^s] z) - proj (B^[a] z) = 2^(e+s) * ((t:ℤ)+2*c) := by
+    induction t with
+    | zero => exact ⟨0,by simp⟩
+    | succ t ih =>
+      obtain ⟨c,hc⟩ := ih
+      obtain ⟨d,hδ⟩ := step s (a+t*2^s)
+      refine ⟨c+d, ?_⟩
+      rw [Nat.succ_mul, ← Nat.add_assoc, Nat.cast_succ]
+      linear_combination hc + hδ
+  have ordered (a b : ℕ) (hab : a ≤ b) (m : ℕ)
+      (ha : (2:ℤ)^(e+m) ∣ proj (B^[a] z)) (hb : (2:ℤ)^(e+m) ∣ proj (B^[b] z)) :
+      2^m ∣ b-a := by
+    induction m with
+    | zero => simp
+    | succ m ih =>
+      have hdvd : (2:ℤ)^(e+m) ∣ 2^(e+m.succ) := pow_dvd_pow _ (by omega)
+      obtain ⟨t,ht⟩ := ih (hdvd.trans ha) (hdvd.trans hb)
+      obtain ⟨c,hc⟩ := gap m a t
+      have hgap := dvd_sub hb ha
+      rw [show a+t*2^m = b by rw [Nat.mul_comm t]; omega] at hc
+      rw [hc, ← Nat.add_assoc e m 1, pow_succ] at hgap
+      have htwo := (mul_dvd_mul_iff_left (by positivity : (2:ℤ)^(e+m) ≠ 0)).mp hgap
+      have even : 2 ∣ t := by omega
+      rw [ht, pow_succ]
+      exact mul_dvd_mul_left _ even
+  intro m a b ha hb
+  rcases le_total a b with h | h
+  · exact (Nat.modEq_iff_dvd' h).mpr (ordered a b h m ha hb)
+  · exact ((Nat.modEq_iff_dvd' h).mpr (ordered b a h m hb ha)).symm
+
+/-- The recurrence on normalized triples, sampled once every sixteen
+triple steps, separates any two indices at the stated precision. -/
+theorem scaled_progression_unique (z : ℤ × ℤ × ℤ) (proj : ℤ × ℤ × ℤ → ℤ)
+    (e : ℕ) (he : e ≤ 8)
+    (hp : ∀ (u v : ℤ × ℤ × ℤ) (c : ℤ), proj (u + c • v) = proj u + c * proj v) :
+  let step (z : ℤ × ℤ × ℤ) :=
+    (-z.1 + 2 * z.2.1 + z.2.2,
+     -2 * z.1 + 3 * z.2.1 + 4 * z.2.2,
+     -8 * z.1 + 14 * z.2.1 + 11 * z.2.2)
+  let B := step^[16]
+  (64 ∣ (B z).1 - z.1) → (64 ∣ (B z).2.1 - z.2.1) → (64 ∣ (B z).2.2 - z.2.2) →
+  (proj (B z) - proj z) % 2^(e+1) = 2^e →
+  ∀ m a b : ℕ, (2:ℤ)^(e+m) ∣ proj (B^[a] z) → (2:ℤ)^(e+m) ∣ proj (B^[b] z) →
+    a % 2^m = b % 2^m := by
+  intro step B hx hy hz hd
+  have slin (u v : ℤ × ℤ × ℤ) (c : ℤ) : step (u + c • v) = step u + c • step v := by
+    ext <;> simp [step] <;> ring
+  have lin (u v : ℤ × ℤ × ℤ) (c : ℤ) : B (u + c • v) = B u + c • B v :=
+    iterate_linear slin 16 u v c
+  have near := near_on_basis B lin (by decide +kernel) (by decide +kernel)
+  exact progression_unique_of_near B z proj e he lin near hp
+    (triple_difference z (B z) 64 hx hy hz) hd
+
+end OMA.A126326
+
+namespace OMA.A126326
+
+private abbrev Vec (R : Type) := R × R × R
+private abbrev Rows (R : Type) := Vec R × Vec R × Vec R
+
+variable {R : Type} [CommRing R]
+
+private def dot3 (a z : Vec R) : R := a.1*z.1 + a.2.1*z.2.1 + a.2.2*z.2.2
+
+private def act3 (A : Rows R) (z : Vec R) : Vec R :=
+  (dot3 A.1 z, dot3 A.2.1 z, dot3 A.2.2 z)
+
+private def combine (A : Rows R) (a : Vec R) : Vec R :=
+  (a.1*A.1.1 + a.2.1*A.2.1.1 + a.2.2*A.2.2.1,
+   a.1*A.1.2.1 + a.2.1*A.2.1.2.1 + a.2.2*A.2.2.2.1,
+   a.1*A.1.2.2 + a.2.1*A.2.1.2.2 + a.2.2*A.2.2.2.2)
+
+private def sq3 (A : Rows R) : Rows R :=
+  (combine A A.1, combine A A.2.1, combine A A.2.2)
+
+private def seed3 : Rows R := ((-1,2,1),(-2,3,4),(-8,14,11))
+private def shift3 : Rows R := sq3 (sq3 (sq3 (sq3 seed3)))
+
+private def jump3 : ℕ → ℕ → Vec R → Rows R → Vec R
+  | 0, _, z, _ => z
+  | w+1, n, z, A => jump3 w (n/2) (if n%2=1 then act3 A z else z) (sq3 A)
+
+private def coeff3 (m r t : ℕ) : ℕ :=
+  let v : Vec (ZMod (2^((if r=13 then 6 else 8)+m))) := (19556,61552,188140)
+  let z := (act3 seed3)^[r/3] v
+  let out := jump3 m t z shift3
+  (if r = 13 then out.2.1 else out.1).val
+private theorem sq3_act (A : Rows R) (z : Vec R) :
+    act3 (sq3 A) z = act3 A (act3 A z) := by
+  have one (a : Vec R) : dot3 (combine A a) z = dot3 a (act3 A z) := by
+    dsimp only [combine, dot3, act3]
+    ring
+  exact Prod.ext (one A.1) (Prod.ext (one A.2.1) (one A.2.2))
+
+private theorem sq3_iter (A : Rows R) : act3 (sq3 A) = (act3 A)^[2] := by
+  funext z
+  exact sq3_act A z
+
+private theorem shift3_iter : act3 (shift3 : Rows R) = (act3 seed3)^[16] := by
+  rw [shift3, sq3_iter, sq3_iter, sq3_iter, sq3_iter,
+    ← Function.iterate_mul, ← Function.iterate_mul, ← Function.iterate_mul]
+
+private theorem jump3_eq (w n : ℕ) (z : Vec R) (A : Rows R) (hn : n < 2 ^ w) :
+    jump3 w n z A = (act3 A)^[n] z := by
+  induction w generalizing n z A with
+  | zero =>
+    simp only [pow_zero] at hn
+    rw [show n = 0 by omega]
+    rfl
+  | succ w ih =>
+    rw [pow_succ] at hn
+    rw [jump3, ih _ _ _ (by omega), sq3_iter, ← Function.iterate_mul]
+    split
+    · rw [show 2 * (n / 2) = n - 1 by omega, ← Function.iterate_succ_apply,
+        show (n - 1).succ = n by omega]
+    · rw [show 2 * (n / 2) = n by omega]
+
+private def jump (z : ℤ × ℤ × ℤ) : ℤ × ℤ × ℤ :=
+  (-z.1 + 2 * z.2.1 + z.2.2, -2 * z.1 + 3 * z.2.1 + 4 * z.2.2,
+   -8 * z.1 + 14 * z.2.1 + 11 * z.2.2)
+
+private def init : ℤ × ℤ × ℤ := (19556,61552,188140)
+private def last (r : ℕ) (z : ℤ × ℤ × ℤ) : ℤ := if r = 13 then z.2.1 else z.1
+
+private theorem certified_lift (m r t : ℕ) (ht : t < 2^m) (hc : coeff3 m r t = 0) :
+    (2:ℤ)^((if r=13 then 6 else 8)+m) ∣
+      last r ((jump^[16])^[t] (jump^[r/3] init)) := by
+  let N := 2^((if r=13 then 6 else 8)+m)
+  have : NeZero N := ⟨by unfold N; positivity⟩
+  let red : Vec ℤ → Vec (ZMod N) := fun z => (z.1,z.2.1,z.2.2)
+  have comm (z : Vec ℤ) : red (jump z) = act3 seed3 (red z) := by
+    simp [red, jump, act3, seed3, dot3]
+  have bridge (n : ℕ) (z : Vec ℤ) : red (jump^[n] z) = (act3 seed3)^[n] (red z) := by
+    induction n with
+    | zero => rfl
+    | succ n ih => rw [Function.iterate_succ_apply', comm, ih, Function.iterate_succ_apply']
+  have hv : red init = ((19556,61552,188140) : Vec (ZMod N)) := by simp [red, init]
+  have he : red ((jump^[16])^[t] (jump^[r/3] init)) =
+      jump3 m t ((act3 seed3)^[r/3] (19556,61552,188140)) shift3 := by
+    rw [jump3_eq _ _ _ _ ht, shift3_iter, ← Function.iterate_mul, bridge, bridge, hv,
+      ← Function.iterate_mul]
+  have hd : (last r ((jump^[16])^[t] (jump^[r/3] init)) : ZMod N) = 0 := by
+    apply (ZMod.val_eq_zero _).mp
+    unfold coeff3 at hc
+    change (if r = 13 then (jump3 m t ((act3 seed3)^[r/3] (19556,61552,188140)) shift3 :
+        Vec (ZMod N)).2.1 else (jump3 m t ((act3 seed3)^[r/3] (19556,61552,188140)) shift3 :
+        Vec (ZMod N)).1).val = 0 at hc
+    rw [← he] at hc
+    simpa only [last, red, apply_ite] using hc
+  have h := (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp hd
+  simpa only [N, Nat.cast_pow, Nat.cast_ofNat] using h
+
+/-- Representatives of the three possible normalized zeros modulo 2^1536.
+Each is verified below by powering the recurrence, independently of how it
+was found. Their size also gives a uniform lower bound on the index. -/
+private def targetResidue (r : ℕ) : ℕ :=
+  if r = 9 then 0x91d086c6488b0b63632bb1ad1af2928528dab1d72d7c0c1b7799d18bf5485ed79174a5227e7efbc810ec75b150aee2dec2db6d6683a83e1a4abe500f9243444cf3011c5917cae89bc7c8ead1f91bc072cf2d67cb1f9d030e3fc45b7e6325453d3835ec95f8c3bc38dd8a61360745ac4a7cf0f386025cb7045201d5872f25a73741b88c377065fca74d00aed0eef569e8cc6ecacf612d1621cc22a4e55d59405a68a7405b51b548cf2f762754c0542ca238686da3a6b9b20470a086a7aa49023f
+  else if r = 33 then 0x53149e8877af3c64e4c333e06d82938185b25aedf6482cd9217a8c55e82a85ad231c469d358a216dec296af616629c9e808f070b5ec39d80bd2c94e8c03ce2e860523acaf1fec088af50a57f1166a74698c75ca06548a08686aa55364a2382ec1cdcdc79d8b219a0bfab76d4ad118e2680e98e0f73272c7686f5cf37b78ef917d91171828d827464a5931ae917108910e9e337d7479c69cdadf2bf9b37b83595eb1273f246538e18f53b82089ee59d44d8c3df45b67c39c465076210ac432990
+  else 0xbdf336bb3476651441704ca92c572afb55d0d897e401f60e0330f3e9e361cb1da3cfcf5dca5f9977ef03d70e5eea6b69b081a7842c5f8587dfd574bb14f5807851a22c1ba1f87ff26f725198276f91b31e7e7b4a95cc099833a6af8397f8e88143c3beecd5910ed8679de9e1f03bf418f866adb8b377293b7ae4762c0b6577a1b71876c35a860d97feb8157d9c376a76ae307c0b6adcc73e7dd81a0e53bfcd45b5d104dd04af7e2eb585bd789e350118c531863a817faa47795679063e3bf730
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 3000000 in
+private theorem targetResidue_spec (r : ℕ) (hr : r = 9 ∨ r = 33 ∨ r = 13) :
+    2^1534 ≤ targetResidue r ∧ targetResidue r < 2^1536 ∧
+    coeff3 1536 r (targetResidue r) = 0 := by
+  rcases hr with rfl | rfl | rfl <;> decide +kernel
+
+private theorem unique_lift (r : ℕ) (hr : r = 9 ∨ r = 33 ∨ r = 13) :
+    ∀ m a b : ℕ,
+    (2:ℤ)^((if r=13 then 6 else 8)+m) ∣ last r ((jump^[16])^[a] (jump^[r/3] init)) →
+    (2:ℤ)^((if r=13 then 6 else 8)+m) ∣ last r ((jump^[16])^[b] (jump^[r/3] init)) →
+    a % 2^m = b % 2^m := by
+  refine scaled_progression_unique (jump^[r/3] init) (last r) (if r=13 then 6 else 8)
+    (by split <;> decide) ?_ ?_ ?_ ?_ ?_
+  · intros; unfold last; split <;> simp
+  all_goals rcases hr with rfl | rfl | rfl <;> decide +kernel
+
+theorem index_of_lift (r a : ℕ) (hr : r = 9 ∨ r = 33 ∨ r = 13)
+    (hd : (2:ℤ)^(8+1536) ∣ last r ((jump^[16])^[a] (jump^[r/3] init))) :
+    2^1534 ≤ a ∧ a % 2^1536 = targetResidue r := by
+  obtain ⟨hl,hu,hc⟩ := targetResidue_spec r hr
+  have ha := unique_lift r hr 1536 a (targetResidue r)
+    (dvd_trans (pow_dvd_pow _ (by split <;> omega)) hd) (certified_lift _ _ _ hu hc)
+  rw [Nat.mod_eq_of_lt hu] at ha
+  exact ⟨hl.trans (ha ▸ Nat.mod_le _ _),ha⟩
+
+
+/-- The possible power indices occupy just three residue classes modulo
+48 * 2^1536, all above 2^1539. -/
+theorem power_localized (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i+3) : ℤ) = 2 * y (i+2) + 4 * y (i+1) - 2 * y i)
+    (h0 : y 0 = 19556) (h1 : y 1 = 61552) (h2 : y 2 = 188140)
+    (i j k : ℕ) (hj : 4271 ≤ j) (hk : k % 48 = 13 ∨ k % 24 = 9)
+    (hv : i+11 ≤ 3 * padicValNat 2 (y i)) (he : y i ^ j = y k)
+    (up : 50*k < 439*(j-1) + 50*(i*j)) : (2 ^ 1539 ≤ k ∧ k / 48 % 2 ^ 1536 = targetResidue (k % 48)) := by
+  let primeTwo : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  have huge : k / 3 + (8 + 1536) ≤ padicValNat 2 (y k) := by
+    rw [← he, @padicValNat.pow 2 primeTwo]
+    have big := Nat.mul_le_mul_right j hv
+    rw [Nat.add_mul, Nat.mul_assoc] at big
+    rw [Nat.mul_comm j]
+    omega
+  have div : (2:ℤ)^(k / 3 + (8 + 1536)) ∣ (y k : ℤ) := by
+    exact_mod_cast (padicValNat_dvd_iff _ _).mpr (Or.inr huge)
+  have hr : k%48 = 9 ∨ k%48 = 33 ∨ k%48 = 13 := by omega
+  have trip := recurrence_scaled_triples (fun n => (y n : ℤ)) hy (k/3)
+  change (y (3*(k/3)) : ℤ) = 2^(k/3) *
+      (jump^[k/3] (y 0, y 1, y 2)).1 ∧
+    (y (3*(k/3)+1) : ℤ) = 2^(k/3) *
+      (jump^[k/3] (y 0, y 1, y 2)).2.1 ∧ _ at trip
+  have hstep : jump^[k / 3] =
+      (jump^[16])^[k / 48] ∘ jump^[k % 48 / 3] := by
+    rw [← Function.iterate_mul, ← Function.iterate_add, show 16*(k/48) + k%48/3 = k/3 by omega]
+  have hseed : ((y 0, y 1, y 2) : ℤ × ℤ × ℤ) = init := by simp [init,h0,h1,h2]
+  have fac : (y k : ℤ) = 2^(k/3) * last (k%48) (jump^[k / 3] init) := by
+    rw [← hseed]
+    unfold last
+    split
+    · exact (congrArg (fun n => (y n : ℤ)) (show k = 3*(k/3)+1 by omega)).trans trip.2.1
+    · exact (congrArg (fun n => (y n : ℤ)) (show k = 3*(k/3) by omega)).trans trip.1
+  rw [fac, pow_add, hstep, Function.comp_apply] at div
+  obtain ⟨low,eq⟩ := index_of_lift _ _ hr
+    ((mul_dvd_mul_iff_left (by positivity : (2:ℤ)^(k/3) ≠ 0)).mp div)
+  exact ⟨by omega, eq⟩
+
+end OMA.A126326
+
+namespace OMA.A126326
+
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 5000000 in
 theorem exclude_candidate_powers :
@@ -1619,7 +1968,7 @@ theorem exclude_candidate_powers :
       (k % 12 = 9 → (Y k : ZMod 9) = 5) ∧ (k % 12 = 10 → (Y k : ZMod 9) = 6) ∧
       (k % 12 = 1 → ∀ u, u ^ 2 ≠ Y k) ∧
       (∀ u j, u ∈ (q k).1 → 11 ≤ j → Odd j → (k % 12 = 1 ∨ k % 12 = 9) → u ^ j = Y k →
-        (k % 48 = 13 ∨ k % 24 = 9) ∧ (∃ i < k, i % 120 = k % 120 ∧ u = Y i) ∧
+        (2 ^ 1539 ≤ k ∧ k / 48 % 2 ^ 1536 = targetResidue (k % 48)) ∧ (k % 48 = 13 ∨ k % 24 = 9) ∧ (∃ i < k, i % 120 = k % 120 ∧ u = Y i) ∧
         (k % 48 = 13 → j % 10 = 1 ∧ 4271 ≤ j) ∧ (k % 24 = 9 → j % 60 = 1 ∧ 12541 ≤ j)) := by
   intro PairState PairSeed FirstValue SecondValue PairStep q X Y
   have pair_advance (k : ℕ) :
@@ -1861,7 +2210,7 @@ theorem exclude_candidate_powers :
   intro k
   have residue_restriction (u j : ℕ) (hu : u ∈ (q k).1) (hj : 11 ≤ j) (hodd : Odd j)
       (hk : k % 12 = 1 ∨ k % 12 = 9) (he : u ^ j = Y k) :
-      (k % 48 = 13 ∨ k % 24 = 9) ∧ (∃ i < k, i % 120 = k % 120 ∧ u = Y i) ∧
+      (2 ^ 1539 ≤ k ∧ k / 48 % 2 ^ 1536 = targetResidue (k % 48)) ∧ (k % 48 = 13 ∨ k % 24 = 9) ∧ (∃ i < k, i % 120 = k % 120 ∧ u = Y i) ∧
         (k % 48 = 13 → j % 10 = 1 ∧ 4271 ≤ j) ∧ (k % 24 = 9 → j % 60 = 1 ∧ 12541 ≤ j) := by
     have h5 : ¬5 ∣ j := by
       rintro ⟨v, hv⟩
@@ -1959,7 +2308,16 @@ theorem exclude_candidate_powers :
     obtain ⟨lo,up⟩ := logarithmic_power_gap hrlo hrhi i k j hj _ _
       (tight i h9) (tight k (h9.trans hi.le)) (by exact_mod_cast eq)
     obtain ⟨big, bigger⟩ := large_exponent_of_gap i k j hindex hj hh e1 e9 lo up
-    exact ⟨hindex, ⟨i, hi, hh, hbase⟩, fun h => ⟨e1 h, big h⟩, fun h => ⟨e9 h, bigger h⟩⟩
+    have baseHigh : i+11 ≤ 3 * padicValNat 2 (Y i) := by
+      have hh12 : i % 12 = k % 12 := by
+        rw [← Nat.mod_mod_of_dvd i (by decide : 12 ∣ 120), hh,
+          Nat.mod_mod_of_dvd _ (by decide : 12 ∣ 120)]
+      have := (highY i).mpr (by omega)
+      omega
+    have place := power_localized Y yInt y0 y1 y2 i j k
+      (by rcases hindex with a | b; exact big a; exact le_trans (by decide) (bigger b))
+      hindex baseHigh eq up
+    exact ⟨place, hindex, ⟨i, hi, hh, hbase⟩, fun h => ⟨e1 h, big h⟩, fun h => ⟨e9 h, bigger h⟩⟩
   have modNine := second_residues_mod_nine Y yInt y0 y1 y2 k
   refine ⟨?_, fun u j hu hj => excludes_high k u j hu hj, same_pair_power_avoids k,
     (highY k).mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega),
@@ -2042,7 +2400,9 @@ def H1 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   let y (i : ℕ) := let (_, e, h, d) := step^[i] seed; 2 * e + h - d + h
-  ∀ k, k % 48 = 13 → ¬∃ i < k, i % 120 = k % 120 ∧
+  ∀ k, k % 48 = 13 → 2 ^ 1539 ≤ k →
+    k / 48 % 2 ^ 1536 = 0xbdf336bb3476651441704ca92c572afb55d0d897e401f60e0330f3e9e361cb1da3cfcf5dca5f9977ef03d70e5eea6b69b081a7842c5f8587dfd574bb14f5807851a22c1ba1f87ff26f725198276f91b31e7e7b4a95cc099833a6af8397f8e88143c3beecd5910ed8679de9e1f03bf418f866adb8b377293b7ae4762c0b6577a1b71876c35a860d97feb8157d9c376a76ae307c0b6adcc73e7dd81a0e53bfcd45b5d104dd04af7e2eb585bd789e350118c531863a817faa47795679063e3bf730 →
+    ¬∃ i < k, i % 120 = k % 120 ∧
     ∃ j : ℕ, 4271 ≤ j ∧ j % 10 = 1 ∧ y i ^ j = y k
 
 /-- At the remaining indices congruent to nine modulo twenty-four, the
@@ -2054,7 +2414,11 @@ def H2 : Prop :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
   let y (i : ℕ) := let (_, e, h, d) := step^[i] seed; 2 * e + h - d + h
-  ∀ k, k % 24 = 9 → ¬∃ i < k, i % 120 = k % 120 ∧
+  ∀ k, k % 24 = 9 → 2 ^ 1539 ≤ k →
+    k / 48 % 2 ^ 1536 = (if k%48 = 9 then
+      0x91d086c6488b0b63632bb1ad1af2928528dab1d72d7c0c1b7799d18bf5485ed79174a5227e7efbc810ec75b150aee2dec2db6d6683a83e1a4abe500f9243444cf3011c5917cae89bc7c8ead1f91bc072cf2d67cb1f9d030e3fc45b7e6325453d3835ec95f8c3bc38dd8a61360745ac4a7cf0f386025cb7045201d5872f25a73741b88c377065fca74d00aed0eef569e8cc6ecacf612d1621cc22a4e55d59405a68a7405b51b548cf2f762754c0542ca238686da3a6b9b20470a086a7aa49023f
+      else 0x53149e8877af3c64e4c333e06d82938185b25aedf6482cd9217a8c55e82a85ad231c469d358a216dec296af616629c9e808f070b5ec39d80bd2c94e8c03ce2e860523acaf1fec088af50a57f1166a74698c75ca06548a08686aa55364a2382ec1cdcdc79d8b219a0bfab76d4ad118e2680e98e0f73272c7686f5cf37b78ef917d91171828d827464a5931ae917108910e9e337d7479c69cdadf2bf9b37b83595eb1273f246538e18f53b82089ee59d44d8c3df45b67c39c465076210ac432990) →
+    ¬∃ i < k, i % 120 = k % 120 ∧
     ∃ j : ℕ, 12541 ≤ j ∧ j % 60 = 1 ∧ y i ^ j = y k
 
 theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
@@ -2063,10 +2427,13 @@ theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
   apply finish_power_exclusion (k := k) bounded high same exceptional r9 r10 square
   rintro ⟨u, hu, j, hj, hoddj, hk, hpow⟩
   have hc : k % 12 = 1 ∨ k % 12 = 9 := by omega
-  obtain ⟨hindex, ⟨i, hi, hmod, hbase⟩, p, q⟩ := powers u j hu hj hoddj hc hpow
+  obtain ⟨place, hindex, ⟨i, hi, hmod, hbase⟩, p, q⟩ := powers u j hu hj hoddj hc hpow
   rw [hbase] at hpow
   rcases hindex with h | h
-  · exact hodd k h ⟨i, hi, hmod, j, (p h).2, (p h).1, hpow⟩
-  · exact hother k h ⟨i, hi, hmod, j, (q h).2, (q h).1, hpow⟩
+  · refine hodd k h place.1 ?_ ⟨i, hi, hmod, j, (p h).2, (p h).1, hpow⟩
+    simpa [targetResidue,h] using place.2
+  · refine hother k h place.1 ?_ ⟨i, hi, hmod, j, (q h).2, (q h).1, hpow⟩
+    rcases (show k % 48 = 9 ∨ k % 48 = 33 by omega) with hh | hh <;>
+      simpa [targetResidue,hh] using place.2
 
 end OMA.R_oeis_a126326_R1_H2_R1

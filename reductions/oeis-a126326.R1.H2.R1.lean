@@ -2,7 +2,10 @@ import OMAReductions.R_oeis_a126326_R1
 
 /- For the recurrence from https://github.com/lefttosolve2/open-math-agents/pull/125829,
    powers with exponents two through ten of late terms lie strictly between consecutive candidates.
-   Valuations eliminate all powers for the first term of each pair. A finite congruence certificate rules out all even powers for the second term. -/
+   Valuations eliminate all powers for the first term of each pair. Any power hitting the
+   second term must be an earlier second term raised to an exponent at least
+   4271. The proof combines congruences, sharp spectral bounds and an
+   elementary separation of rational numbers. -/
 
 namespace OMA.A126326
 
@@ -146,7 +149,8 @@ theorem cubic_y_bounds (u : ℕ → ℝ) {r : ℝ}
     (hroot : r ^ 3 = 2 * r ^ 2 + 4 * r - 2)
     (hrec : ∀ k, u (k + 3) = 2 * u (k + 2) + 4 * u (k + 1) - 2 * u k)
     (h0 : u 0 = 19556) (h1 : u 1 = 61552) (h2 : u 2 = 188140) {k : ℕ} (hk : 3 ≤ k) :
-    19783 * r ^ k < u k ∧ u k < 19850 * r ^ k := by
+    (19783 * r ^ k < u k ∧ u k < 19850 * r ^ k) ∧
+    (9 ≤ k → 99077/5 * r^k < u k ∧ u k < 99088/5 * r^k) := by
   let D := 3 * r ^ 2 - 4 * r - 4
   let N := 188140 - (2 - r) * 61552 + (r ^ 2 - 2 * r - 4) * 19556
   let A := N / D
@@ -175,8 +179,21 @@ theorem cubic_y_bounds (u : ℕ → ℝ) {r : ℝ}
     constructor <;> linarith only [hprodLo, hprodHi, hrlo]
   have herr := cubic_spectral_estimate u (by linarith : 3086 / 1000 ≤ r)
     (by linarith) hroot hrec hA hbase0 hbase1 k
-  exact bounds_from_spectral_error u hr (by norm_num)
-    (by linarith only [hAlo]) (by linarith only [hAhi]) hk herr
+  constructor
+  · exact bounds_from_spectral_error u hr (by norm_num)
+      (by linarith only [hAlo]) (by linarith only [hAhi]) hk herr
+  intro hk9
+  have htwo : (512 : ℝ) ≤ 2 ^ k := by
+    calc
+      (512 : ℝ) = 2 ^ 9 := by norm_num
+      _ ≤ 2 ^ k := pow_le_pow_right₀ (by norm_num) hk9
+  have hsmall : 262 * (r / 2) ^ k ≤ (262 / 512) * r ^ k := by
+    rw [div_pow, ← mul_div_assoc, div_mul_eq_mul_div]
+    exact div_le_div_of_nonneg_left (by positivity) (by norm_num) htwo
+  obtain ⟨hl,hu⟩ := abs_le.mp (herr.trans hsmall)
+  have hlo := mul_lt_mul_of_pos_right hAlo (pow_pos hr k)
+  have hhi := mul_lt_mul_of_pos_right hAhi (pow_pos hr k)
+  constructor <;> linarith only [hl, hu, hlo, hhi]
 
 private theorem scaled_power (r a : ℝ) (i e j : ℕ) :
     a * r ^ (e * i + j) = (a * r ^ j) * (r ^ i) ^ e := by
@@ -256,7 +273,7 @@ theorem bounded_power_gap_real (x y : ℕ → ℝ)
       (low s : ℝ) * r ^ j < val s j ∧ val s j < (high s : ℝ) * r ^ j := by
     cases s
     · exact cubic_x_bounds x hrlo hrhi hroot hx hx0 hx1 hx2 hj
-    · exact cubic_y_bounds y hrlo hrhi hroot hy hy0 hy1 hy2 hj
+    · exact (cubic_y_bounds y hrlo hrhi hroot hy hy0 hy1 hy2 hj).1
   have he : 0 < e := by dsimp [e]; omega
   have hindex (j : ℕ) : 3 ≤ e * i + j := by
     have hmul := Nat.mul_le_mul_right i (show 1 ≤ e by omega)
@@ -341,66 +358,57 @@ theorem normalized_power (r : ℝ) (u j : ℕ) :
   congr 2
   ring
 
+private theorem normalized_lower {r z c : ℝ} {i v d : ℕ}
+    (hrlo : 3086130 / 1000000 ≤ r) (hrhi : r ≤ 3086131 / 1000000)
+    (hlo : 15650 * r ^ i < z) (hv : 3 * v ≤ i + d)
+    (hc : 0 ≤ c) (hb : c * (3086131 / 1000000 : ℝ) ^ d ≤ 15650) :
+    c < z / r ^ (3 * v) := by
+  have hr1 : 1 ≤ r := by linarith
+  have hr : 0 < r := by linarith
+  apply (lt_div_iff₀ (pow_pos hr _)).2
+  have h : c * r ^ d ≤ 15650 :=
+    (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hrhi _) hc).trans hb
+  calc
+    _ ≤ c * r ^ (i + d) := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hv) hc
+    _ ≤ 15650 * r ^ i := by
+      rw [pow_add, mul_left_comm]
+      simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
+    _ < z := hlo
+
+private theorem normalized_upper {r z c : ℝ} {i v d : ℕ}
+    (hrlo : 3086130 / 1000000 ≤ r) (hhi : z < 19850 * r ^ i) (hv : i + d ≤ 3 * v)
+    (hc : 0 ≤ c) (hb : 19850 ≤ c * (3086130 / 1000000 : ℝ) ^ d) :
+    z / r ^ (3 * v) < c := by
+  have hr1 : 1 ≤ r := by linarith
+  have hr : 0 < r := by linarith
+  apply (div_lt_iff₀ (pow_pos hr _)).2
+  have h : 19850 ≤ c * r ^ d := hb.trans
+    (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hrlo _) hc)
+  calc
+    z < 19850 * r ^ i := hhi
+    _ ≤ c * r ^ (i + d) := by
+      rw [pow_add, mul_left_comm]
+      simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
+    _ ≤ _ := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hv) hc
+
 /-- A late candidate's normalized value lies on one side of a fixed gap. -/
 theorem normalized_base_band {r z : ℝ} {i v : ℕ}
     (hrlo : 3086130 / 1000000 ≤ r) (hrhi : r ≤ 3086131 / 1000000)
     (hlo : 15650 * r ^ i < z) (hhi : z < 19850 * r ^ i) :
     z / r ^ (3 * v) ≤ 4 / 5 ∨ 9 / 5 ≤ z / r ^ (3 * v) := by
-  have hr1 : 1 ≤ r := by linarith
-  have hr : 0 < r := by linarith
   by_cases hv : 3 * v ≤ i + 8
-  · right
-    apply (le_div_iff₀ (pow_pos hr _)).2
-    have h : (9 / 5 : ℝ) * r ^ 8 ≤ 15650 :=
-      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hrhi _) (by norm_num)).trans (by norm_num)
-    calc
-      _ ≤ (9 / 5 : ℝ) * r ^ (i + 8) :=
-        mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hv) (by norm_num)
-      _ ≤ 15650 * r ^ i := by
-        rw [pow_add, mul_left_comm]
-        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
-      _ ≤ z := hlo.le
-  · left
-    apply (div_le_iff₀ (pow_pos hr _)).2
-    have h : (19850 : ℝ) ≤ (4 / 5 : ℝ) * r ^ 9 :=
-      (by norm_num : (19850 : ℝ) ≤ (4 / 5 : ℝ) * (3086130 / 1000000 : ℝ) ^ 9).trans
-        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hrlo _) (by norm_num))
-    calc
-      z ≤ 19850 * r ^ i := hhi.le
-      _ ≤ (4 / 5 : ℝ) * r ^ (i + 9) := by
-        rw [pow_add, mul_left_comm]
-        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
-      _ ≤ _ := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 (by omega)) (by norm_num)
+  · exact Or.inr (normalized_lower hrlo hrhi hlo hv (c := 9/5) (by norm_num) (by norm_num)).le
+  · have hlo' : i + 9 ≤ 3 * v := by omega
+    exact Or.inl (normalized_upper hrlo hhi hlo' (c := 4/5) (by norm_num) (by norm_num)).le
 
 /-- A candidate with the usual valuation range has bounded normalized value. -/
 theorem normalized_output_band {r z : ℝ} {i v : ℕ}
     (hrlo : 3086130 / 1000000 ≤ r) (hrhi : r ≤ 3086131 / 1000000)
     (hlo : 15650 * r ^ i < z) (hhi : z < 19850 * r ^ i)
     (hvlo : i + 4 ≤ 3 * v) (hvhi : 3 * v ≤ i + 9) :
-    3 / 5 < z / r ^ (3 * v) ∧ z / r ^ (3 * v) < 230 := by
-  have hr1 : 1 ≤ r := by linarith
-  have hr : 0 < r := by linarith
-  constructor
-  · apply (lt_div_iff₀ (pow_pos hr _)).2
-    have h : (3 / 5 : ℝ) * r ^ 9 ≤ 15650 :=
-      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hrhi _) (by norm_num)).trans (by norm_num)
-    calc
-      _ ≤ (3 / 5 : ℝ) * r ^ (i + 9) :=
-        mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hvhi) (by norm_num)
-      _ ≤ 15650 * r ^ i := by
-        rw [pow_add, mul_left_comm]
-        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
-      _ < z := hlo
-  · apply (div_lt_iff₀ (pow_pos hr _)).2
-    have h : (19850 : ℝ) ≤ 230 * r ^ 4 :=
-      (by norm_num : (19850 : ℝ) ≤ 230 * (3086130 / 1000000 : ℝ) ^ 4).trans
-        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hrlo _) (by norm_num))
-    calc
-      z < 19850 * r ^ i := hhi
-      _ ≤ 230 * r ^ (i + 4) := by
-        rw [pow_add, mul_left_comm]
-        simpa only [mul_comm] using mul_le_mul_of_nonneg_right h (pow_nonneg hr.le i)
-      _ ≤ _ := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hr1 hvlo) (by norm_num)
+    3 / 5 < z / r ^ (3 * v) ∧ z / r ^ (3 * v) < 230 :=
+  ⟨normalized_lower hrlo hrhi hlo hvhi (by norm_num) (by norm_num),
+   normalized_upper hrlo hhi hvlo (by norm_num) (by norm_num)⟩
 
 theorem normalized_excludes_high_power {r : ℝ} {u x j : ℕ} (hr : 0 < r)
     (hj : 11 ≤ j)
@@ -789,7 +797,7 @@ theorem power_ne_six_mod_nine (a : ZMod 9) {j : ℕ} (hj : 2 ≤ j) : a ^ j ≠ 
   intro he
   have h := congrArg projection he
   rw [map_pow, show projection 6 = 0 by decide +kernel] at h
-  letI : Fact (Nat.Prime 3) := ⟨by decide⟩
+  let : Fact (Nat.Prime 3) := ⟨by decide⟩
   have ha : projection a = 0 := by
     by_contra hn
     exact pow_ne_zero j hn h
@@ -1003,11 +1011,15 @@ theorem odd_prime_square_impossible (y : ℕ → ℕ)
   have hnonsquare : ∀ r : ZMod 3041, r ^ 2 ≠ 1940 := by decide +kernel
   exact hnonsquare _ ((hs 3041).trans hval)
 
-/-- In the first exceptional class, the modulo 41 and modulo 61 fifth-power tests conflict. -/
+set_option maxRecDepth 30000 in
+set_option maxHeartbeats 5000000 in
+/-- In the two exceptional classes modulo twelve, the fifth-power tests for
+41 and 61 force index 93 modulo 120. Modulo 71 leaves only 693 modulo 840,
+and none of its five lifts modulo 4200 yields a fifth power modulo 4201. -/
 theorem second_pair_not_fifth_power (y : ℕ → ℕ)
     (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
     (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
-    (n : ℕ) (hn : n % 12 = 1) (u : ℕ) (hu : u ^ 5 = y n) : False := by
+    (n : ℕ) (hn : n % 12 = 1 ∨ n % 12 = 9) (u : ℕ) (hu : u ^ 5 = y n) : False := by
   let step (p : ℕ) (s : ZMod p × ZMod p × ZMod p) : ZMod p × ZMod p × ZMod p :=
     (s.2.1, s.2.2, 2 * s.2.2 + 4 * s.2.1 - 2 * s.1)
   let state (p i : ℕ) : ZMod p × ZMod p × ZMod p := (step p)^[i] (19556, 61552, 188140)
@@ -1025,21 +1037,55 @@ theorem second_pair_not_fifth_power (y : ℕ → ℕ)
       change step p (state p i) = _
       rw [ih]
       simp only [step, Nat.add_assoc, hcast]
-  have root (p : ℕ) (cycle : state p 120 = state p 0) :
-      (u : ZMod p) ^ 5 = (state p (n % 120)).1 := by
-    have periodic : Function.Periodic (state p) 120 := by
+  have root (p d : ℕ) (cycle : state p d = state p 0) :
+      (u : ZMod p) ^ 5 = (state p (n % d)).1 := by
+    have periodic : Function.Periodic (state p) d := by
       intro i
-      change (step p)^[i + 120] (19556, 61552, 188140) = _
+      change (step p)^[i + d] (19556, 61552, 188140) = _
       rw [Function.iterate_add_apply]
-      change (step p)^[i] (state p 120) = _
+      change (step p)^[i] (state p d) = _
       rw [cycle]
       rfl
     rw [periodic.map_mod_nat, state_eq, ← Nat.cast_pow, hu]
-  have table : ∀ i : Fin 120, i.val % 12 = 1 →
-      (∃ v : ZMod 41, v ^ 5 = (state 41 i.val).1) →
-      (∃ v : ZMod 61, v ^ 5 = (state 61 i.val).1) → False := by decide +kernel
-  exact table ⟨n % 120, Nat.mod_lt _ (by decide)⟩ (by change n % 120 % 12 = 1; omega)
-    ⟨u, root 41 (by decide +kernel)⟩ ⟨u, root 61 (by decide +kernel)⟩
+  let passes (p d i : ℕ) := (state p i).1 = 0 ∨ (state p i).1 ^ d = 1
+  have residue_test (p d i : ℕ) [Fact (Nat.Prime p)] (hd : 5 * d = p - 1)
+      (cycle : state p i = state p 0) : passes p d (n % i) := by
+    unfold passes
+    rw [← root p i cycle]
+    rcases eq_or_ne (u : ZMod p) 0 with hz | hnz
+    · exact Or.inl (by simp [hz])
+    · right
+      rw [← pow_mul, hd, ZMod.pow_card_sub_one_eq_one hnz]
+  let : Fact (Nat.Prime 41) := ⟨by norm_num⟩
+  let : Fact (Nat.Prime 61) := ⟨by norm_num⟩
+  let : Fact (Nat.Prime 71) := ⟨by norm_num⟩
+  let : Fact (Nat.Prime 4201) := ⟨by norm_num⟩
+  have h120 : n % 120 = 93 := by
+    have table : ∀ i : Fin 120, (i.val % 12 = 1 ∨ i.val % 12 = 9) →
+        passes 41 8 i.val → passes 61 12 i.val → i.val = 93 := by
+      unfold passes
+      decide +kernel
+    exact table ⟨n % 120, Nat.mod_lt _ (by decide)⟩
+      (by simpa only [Nat.mod_mod_of_dvd _ (by decide : 12 ∣ 120)] using hn)
+      (residue_test 41 8 120 (by decide) (by decide +kernel))
+      (residue_test 61 12 120 (by decide) (by decide +kernel))
+  have h840 : n % 840 = 693 := by
+    have table : ∀ i : Fin 840, i.val % 120 = 93 → passes 71 14 i.val → i.val = 693 := by
+      unfold passes
+      decide +kernel
+    exact table ⟨n % 840, Nat.mod_lt _ (by decide)⟩
+      (by simpa only [Nat.mod_mod_of_dvd _ (by decide : 120 ∣ 840)] using h120)
+      (residue_test 71 14 840 (by decide) (by decide +kernel))
+  have table : ∀ i : Fin 5, ¬passes 4201 840 (693 + 840 * i.val) := by
+    unfold passes
+    decide +kernel
+  let j : Fin 5 := ⟨n % 4200 / 840, by omega⟩
+  have hj : 693 + 840 * j.val = n % 4200 := by
+    simpa only [Nat.mod_mod_of_dvd _ (by decide : 840 ∣ 4200), h840, j] using
+      Nat.mod_add_div (n % 4200) 840
+  apply table j
+  rw [hj]
+  exact residue_test 4201 840 4200 (by decide) (by decide +kernel)
 
 private theorem no_second_square (y : ℕ → ℕ)
     (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
@@ -1148,8 +1194,407 @@ end OMA.A126326
 
 namespace OMA.A126326
 
-set_option maxRecDepth 4096 in
+/-- The first coordinate excludes the endpoint of the base band at even
+multiples of three. Modulo 64, extremely small normalized outputs in the
+two exceptional classes require even more precise index congruences. -/
+private theorem second_valuation_cap (y : ℕ → ℤ)
+    (hy : ∀ i, y (i + 3) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (h0 : y 0 = 19556) (h1 : y 1 = 61552) (h2 : y 2 = 188140)
+    (hnz : ∀ i, y i ≠ 0) (n : ℕ) :
+    (n % 6 = 0 → 3 * padicValInt 2 (y n) < n + 9) ∧
+    ((n % 12 = 1 ∨ n % 12 = 9) → n + 15 < 3 * padicValInt 2 (y n) →
+      n % 48 = 13 ∨ n % 24 = 9) := by
+  let step {R : Type} [Ring R] (z : R × R × R) :=
+    (-z.1 + 2 * z.2.1 + z.2.2,
+     -2 * z.1 + 3 * z.2.1 + 4 * z.2.2,
+     -8 * z.1 + 14 * z.2.1 + 11 * z.2.2)
+  let ints (k : ℕ) : ℤ × ℤ × ℤ := step^[k] (y 0, y 1, y 2)
+  let mods (k : ℕ) : ZMod 64 × ZMod 64 × ZMod 64 := step^[k] (36, 48, 44)
+  let reduce (t : ℤ × ℤ × ℤ) : ZMod 64 × ZMod 64 × ZMod 64 := (t.1, t.2.1, t.2.2)
+  have commute (z : ℤ × ℤ × ℤ) : reduce (step z) = step (reduce z) := by simp [step, reduce]
+  have bridge (k : ℕ) : reduce (ints k) = mods k := by
+    induction k with
+    | zero =>
+      simp only [ints, mods, Function.iterate_zero, id_eq, h0, h1, h2]
+      decide +kernel
+    | succ k ih =>
+      have hleft : ints (k + 1) = step (ints k) := Function.iterate_succ_apply' _ _ _
+      have hright : mods (k + 1) = step (mods k) := Function.iterate_succ_apply' _ _ _
+      rw [hleft, hright, commute, ih]
+  have periodic : Function.Periodic mods 16 := by
+    intro k
+    have hcycle : step^[16] (36, 48, 44) = ((36, 48, 44) : ZMod 64 × ZMod 64 × ZMod 64) := by
+      decide +kernel
+    unfold mods
+    rw [Function.iterate_add_apply, hcycle]
+  have table : ∀ j : Fin 16,
+      (j.val % 2 = 0 → 8 * (mods j).1 ≠ 0) ∧
+      (j.val % 8 = 7 → (mods j).1 ≠ 0) ∧
+      (j.val % 4 = 0 → j.val ≠ 4 → (mods j).2.1 ≠ 0) := by
+    decide +kernel
+  let k := n / 3
+  have hres := table ⟨k % 16, by omega⟩
+  have heq : mods (k % 16) = reduce (ints k) :=
+    (periodic.map_mod_nat k).trans (bridge k).symm
+  dsimp only at hres
+  rw [heq] at hres
+  simp only [reduce, Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 16),
+    Nat.mod_mod_of_dvd _ (by decide : 4 ∣ 16), Nat.mod_mod_of_dvd _ (by decide : 8 ∣ 16)] at hres
+  have hscaled := recurrence_scaled_triples y hy k
+  change y (3 * k) = 2 ^ k * (ints k).1 ∧ y (3 * k + 1) = 2 ^ k * (ints k).2.1 ∧
+    y (3 * k + 2) = 2 ^ k * (ints k).2.2 at hscaled
+  have hn : n % 3 + 3 * k = n := Nat.mod_add_div n 3
+  have upper {i w : ℤ} (hi : i = 2 ^ k * w) (hi' : i ≠ 0) (a : ℕ)
+      (hw : ¬((2 : ℕ) : ℤ) ^ a ∣ w) : padicValInt 2 i < k + a := by
+    have hw' : w ≠ 0 := by intro h; exact hi' (by rw [hi, h, mul_zero])
+    rw [hi, padicValInt_two_pow_mul hw']
+    rw [padicValInt_dvd_iff_of_ne_one (by decide : (2 : ℕ) ≠ 1) a w, or_iff_right hw'] at hw
+    omega
+  constructor
+  · intro hn6
+    have hh := hres.1 (by dsimp only [k]; omega)
+    rw [show (8 : ZMod 64) = ((8 : ℤ) : ZMod 64) by norm_num, ← Int.cast_mul,
+      Ne, ZMod.intCast_zmod_eq_zero_iff_dvd] at hh
+    have v := upper hscaled.1 (hnz _) 3 (by norm_num at hh ⊢; omega)
+    rw [show 3 * k = n by omega] at v
+    omega
+  · intro hclass hhigh
+    by_contra hbad
+    rcases hclass with h | h
+    · have hh := hres.2.2 (by dsimp only [k]; omega) (by dsimp only [k]; omega)
+      rw [Ne, ZMod.intCast_zmod_eq_zero_iff_dvd] at hh
+      have v := upper hscaled.2.1 (hnz _) 6 (by norm_num at hh ⊢; exact hh)
+      rw [show 3 * k + 1 = n by omega] at v
+      omega
+    · have hh := hres.2.1 (by dsimp only [k]; omega)
+      rw [Ne, ZMod.intCast_zmod_eq_zero_iff_dvd] at hh
+      have v := upper hscaled.1 (hnz _) 6 (by norm_num at hh ⊢; exact hh)
+      rw [show 3 * k = n by omega] at v
+      omega
+
+set_option maxHeartbeats 5000000 in
+set_option maxRecDepth 30000 in
+/-- A joint test modulo 3, 41 and 61. The exponent is odd and prime to
+five. Among the seeds only 752 can pass, and only at index 117 modulo 120.
+A recurrence base passing the test must come from the second sequence, in
+the same residue class modulo sixty as the target. -/
+private theorem structural_residues (x y : ℕ → ℕ)
+    (hx : ∀ i, (x (i + 3) : ℤ) = 2 * x (i + 2) + 4 * x (i + 1) - 2 * x i)
+    (hx0 : x 0 = 15620) (hx1 : x 1 = 48364) (hx2 : x 2 = 149028)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
+    (k u j : ℕ) (hk : k % 12 = 1 ∨ k % 12 = 9) (hj : Odd j) (hj5 : ¬5 ∣ j)
+    (hu : u ^ j = y k)
+    (hbase : u ∈ [1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594] ∨
+      ∃ i < k, (u = x i ∧ (i < 3 ∨ i % 6 = 3)) ∨
+        (u = y i ∧ (i < 3 ∨ i % 12 = 1 ∨ i % 12 = 3 ∨ i % 12 = 9 ∨ i % 12 = 10))) :
+    (u = 752 ∧ k % 120 = 117) ∨ ∃ i < k, i % 60 = k % 60 ∧ u = y i := by
+  let step (s : ZMod 7503 × ZMod 7503 × ZMod 7503) :=
+    (s.2.1, s.2.2, 2 * s.2.2 + 4 * s.2.1 - 2 * s.1)
+  let val (a b c : ℕ) (n : ℕ) := (step^[n] (a, b, c)).1
+  have reduced (z : ℕ → ℕ) (a b c : ℕ)
+      (hz : ∀ i, (z (i + 3) : ℤ) = 2 * z (i + 2) + 4 * z (i + 1) - 2 * z i)
+      (h0 : z 0 = a) (h1 : z 1 = b) (h2 : z 2 = c)
+      (cycle : step^[120] (a, b, c) = ((a : ZMod 7503), (b : ZMod 7503), (c : ZMod 7503))) (n : ℕ) :
+      val a b c (n % 120) = (z n : ZMod 7503) := by
+    have state_eq (i : ℕ) : step^[i] (a, b, c) =
+        ((z i : ZMod 7503), (z (i + 1) : ZMod 7503), (z (i + 2) : ZMod 7503)) := by
+      induction i with
+      | zero => simp [h0, h1, h2]
+      | succ i ih =>
+        have hcast : (z (i + 3) : ZMod 7503) =
+            2 * (z (i + 2) : ZMod 7503) + 4 * (z (i + 1) : ZMod 7503) - 2 * (z i : ZMod 7503) := by
+          simpa only [map_add, map_sub, map_mul, Int.coe_castRingHom, Int.cast_natCast, Int.cast_ofNat]
+            using congrArg (Int.castRingHom (ZMod 7503)) (hz i)
+        rw [Function.iterate_succ_apply', ih]
+        simp only [step, Nat.add_assoc, hcast]
+    have periodic : Function.Periodic (val a b c) 120 := by
+      intro i
+      unfold val
+      rw [Function.iterate_add_apply, cycle]
+    rw [periodic.map_mod_nat]
+    unfold val
+    rw [state_eq]
+  let X := val 15620 48364 149028
+  let Y := val 19556 61552 188140
+  have xval (i : ℕ) : X (i % 120) = (x i : ZMod 7503) :=
+    reduced x _ _ _ hx hx0 hx1 hx2 (by decide +kernel) i
+  have yval (i : ℕ) : Y (i % 120) = (y i : ZMod 7503) :=
+    reduced y _ _ _ hy hy0 hy1 hy2 (by decide +kernel) i
+  -- Tag all seed and first-sequence entries with a sentinel outside the cycle.
+  let bases : List (ZMod 7503 × ℕ) :=
+    [(1, 120), (2, 120), (5, 120), (9, 120), (13, 120), (31, 120),
+     (35, 120), (92, 120), (118, 120), (280, 120), (516, 120), (752, 121),
+     (1618, 120), (1968, 120), (5090, 120), (6594, 120), (614, 120), (4550, 0),
+     (3346, 120), (1528, 1), (6471, 120), (565, 2), (2589, 120), (5645, 3),
+     (4329, 120), (6302, 9), (4902, 10), (7096, 13), (4959, 120), (4145, 15),
+     (2643, 120), (2819, 21), (6783, 22), (5287, 25), (1497, 120), (4568, 27),
+     (7119, 120), (1679, 33), (240, 34), (3991, 37), (3819, 120), (4298, 39),
+     (5523, 120), (6809, 45), (6420, 46), (2899, 49), (6351, 120), (4646, 51),
+     (6006, 120), (4046, 57), (870, 58), (4090, 61), (4419, 120), (5096, 63),
+     (2316, 120), (5753, 69), (6915, 70), (2704, 73), (7338, 120), (5243, 75),
+     (1911, 120), (257, 81), (2574, 82), (2176, 85), (6987, 120), (3836, 87),
+     (3093, 120), (6071, 93), (5181, 94), (7285, 97), (5649, 120), (5213, 99),
+     (2229, 120), (2417, 105), (3675, 106), (2350, 109), (3240, 120), (437, 111),
+     (516, 120), (752, 117), (1968, 118)]
+  let targets : List (ZMod 7503 × ℕ) :=
+    [(1528, 1), (6302, 9), (7096, 13), (2819, 21), (5287, 25), (1679, 33),
+     (3991, 37), (6809, 45), (2899, 49), (4046, 57), (4090, 61), (5753, 69),
+     (2704, 73), (257, 81), (2176, 85), (6071, 93), (7285, 97), (2417, 105),
+     (2350, 109), (752, 117)]
+  have marked : ∃ t, ((u : ZMod 7503), t) ∈ bases ∧
+      (t = 121 → u = 752) ∧ (t < 120 → ∃ i < k, i % 120 = t ∧ u = y i) := by
+    rcases hbase with hs | ⟨i, hi, ⟨rfl, hx'⟩ | ⟨rfl, hy'⟩⟩
+    · have h : ∀ a ∈ ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752,
+          1618, 1968, 5090, 6594] : List ℕ), ((a : ZMod 7503), if a = 752 then 121 else 120) ∈ bases := by
+        decide +kernel
+      exact ⟨_, h u hs, by split <;> omega, by split <;> omega⟩
+    · have h : ∀ a : Fin 120, (a.val < 3 ∨ a.val % 6 = 3) → (X a.val, 120) ∈ bases := by
+        decide +kernel
+      refine ⟨120, ?_, by omega, by omega⟩
+      rw [← xval]
+      exact h ⟨i % 120, by omega⟩ (by dsimp only; omega)
+    · have h : ∀ a : Fin 120, (a.val < 3 ∨ a.val % 12 = 1 ∨ a.val % 12 = 3 ∨
+          a.val % 12 = 9 ∨ a.val % 12 = 10) → (Y a.val, a.val) ∈ bases := by
+        decide +kernel
+      refine ⟨i % 120, ?_, by omega, fun _ => ⟨i, hi, rfl, rfl⟩⟩
+      rw [← yval]
+      exact h ⟨i % 120, by omega⟩ (by dsimp only; omega)
+  have target : ((y k : ZMod 7503), k % 120) ∈ targets := by
+    have h : ∀ a : Fin 120, (a.val % 12 = 1 ∨ a.val % 12 = 9) → (Y a.val, a.val) ∈ targets := by
+      decide +kernel
+    rw [← yval]
+    exact h ⟨k % 120, Nat.mod_lt _ (by decide)⟩ (by
+      simpa only [Nat.mod_mod_of_dvd _ (by decide : 12 ∣ 120)] using hk)
+  have table : ∀ w ∈ bases, w.1 ^ 121 = w.1 ∧
+      ∀ e : Fin 60, ¬5 ∣ 2 * e.val + 1 →
+      ∀ z ∈ targets, w.1 ^ (2 * e.val + 1) = z.1 →
+        (w.2 = 121 ∧ z.2 = 117) ∨ (w.2 < 120 ∧ w.2 % 60 = z.2 % 60) := by
+    decide +kernel
+  obtain ⟨t, ht, ht₀, ht₁⟩ := marked
+  obtain ⟨hcycle, pass⟩ := table _ ht
+  obtain ⟨m, hm⟩ := hj
+  have per : Function.Periodic (fun a : ℕ => (u : ZMod 7503) ^ (2 * a + 1)) 60 := by
+    intro a
+    change (u : ZMod 7503) ^ 121 = (u : ZMod 7503) at hcycle
+    dsimp only
+    rw [show 2 * (a + 60) + 1 = 2 * a + 121 by omega, pow_add, hcycle, pow_succ]
+  have target_eq : (u : ZMod 7503) ^ (2 * (m % 60) + 1) = (y k : ZMod 7503) := by
+    simpa only [← hm, ← Nat.cast_pow, hu] using per.map_mod_nat m
+  have ht' := pass ⟨m % 60, by omega⟩ (by dsimp only; omega) _ target target_eq
+  dsimp only at ht'
+  rcases ht' with h | h
+  · exact Or.inl ⟨ht₀ h.1, h.2⟩
+  · obtain ⟨i, hi, hi', hi''⟩ := ht₁ h.1
+    refine Or.inr ⟨i, hi, ?_, hi''⟩
+    simpa only [← hi', Nat.mod_mod_of_dvd _ (by decide : 60 ∣ 120)] using h.2
+
+set_option maxHeartbeats 5000000 in
+set_option maxRecDepth 30000 in
+/-- Modulo 9, 41 and 61 the two indices must agree modulo 120 except
+possibly for the pair (49,109) with exponent 73 modulo 120. Modulo 31
+even this last combination fails. -/
+theorem power_residue_jump (y : ℕ → ℕ)
+    (hy : ∀ i, (y (i + 3) : ℤ) = 2 * y (i + 2) + 4 * y (i + 1) - 2 * y i)
+    (hy0 : y 0 = 19556) (hy1 : y 1 = 61552) (hy2 : y 2 = 188140)
+    (i k j : ℕ) (hk : k % 48 = 13 ∨ k % 24 = 9) (hi : i % 60 = k % 60)
+    (hj : Odd j) (hj5 : ¬5 ∣ j) (he : y i ^ j = y k) :
+    i % 120 = k % 120 ∧ (k % 48 = 13 → j % 10 = 1) ∧ (k % 24 = 9 → j % 60 = 1) := by
+  let step (p : ℕ) (s : ZMod p × ZMod p × ZMod p) : ZMod p × ZMod p × ZMod p :=
+    (s.2.1, s.2.2, 2 * s.2.2 + 4 * s.2.1 - 2 * s.1)
+  let state (p i : ℕ) : ZMod p × ZMod p × ZMod p := (step p)^[i] (19556, 61552, 188140)
+  have state_eq (p i : ℕ) : state p i = ((y i : ZMod p), (y (i + 1) : ZMod p), (y (i + 2) : ZMod p)) := by
+    induction i with
+    | zero => simp [state, hy0, hy1, hy2]
+    | succ i ih =>
+      have h := congrArg (Int.castRingHom (ZMod p)) (hy i)
+      have hcast : (y (i + 3) : ZMod p) =
+          2 * (y (i + 2) : ZMod p) + 4 * (y (i + 1) : ZMod p) - 2 * (y i : ZMod p) := by
+        simpa only [map_add, map_sub, map_mul, Int.coe_castRingHom, Int.cast_natCast, Int.cast_ofNat]
+          using h
+      change (step p)^[i + 1] (19556, 61552, 188140) = _
+      rw [Function.iterate_succ_apply']
+      change step p (state p i) = _
+      rw [ih]
+      simp only [step, Nat.add_assoc, hcast]
+  let e := (j - 1) % 120 + 1
+  have hjpos : 1 ≤ j := by obtain ⟨m, hm⟩ := hj; omega
+  have reduced (p d : ℕ) (cycle : state p d = state p 0)
+      (hp : (state p (i % d)).1 ^ 121 = (state p (i % d)).1) :
+      (state p (i % d)).1 ^ e = (state p (k % d)).1 := by
+    have periodic : Function.Periodic (state p) d := by
+      intro i
+      change (step p)^[i + d] (19556, 61552, 188140) = _
+      rw [Function.iterate_add_apply]
+      change (step p)^[i] (state p d) = _
+      rw [cycle]
+      rfl
+    rw [periodic.map_mod_nat, state_eq] at hp
+    have pe : Function.Periodic (fun b : ℕ => (y i : ZMod p) ^ (b + 1)) 120 := by
+      intro b
+      change (y i : ZMod p) ^ 121 = (y i : ZMod p) at hp
+      dsimp only
+      rw [show b + 120 + 1 = b + 121 by omega, pow_add, hp, pow_succ]
+    rw [periodic.map_mod_nat, periodic.map_mod_nat, state_eq, state_eq]
+    simpa only [e, Nat.sub_add_cancel hjpos, ← Nat.cast_pow, he] using pe.map_mod_nat (j - 1)
+  have hc : k % 24 = 13 ∨ k % 24 = 9 := by omega
+  have hbase : i % 12 = 1 ∨ i % 12 = 9 := by omega
+  have hp : ∀ a : Fin 120, (a.val % 12 = 1 ∨ a.val % 12 = 9) →
+      (state 22509 a.val).1 ^ 121 = (state 22509 a.val).1 := by decide +kernel
+  have hr := reduced 22509 120 (by decide +kernel)
+    (hp ⟨i % 120, by omega⟩ (by
+      simpa only [Nat.mod_mod_of_dvd _ (by decide : 12 ∣ 120)] using hbase))
+  have table : ∀ a : Fin 120, (a.val % 24 = 13 ∨ a.val % 24 = 9) →
+      ∀ b : Fin 120, b.val % 60 = a.val % 60 →
+      ∀ m : Fin 120, (m.val + 1) % 2 = 1 → ¬5 ∣ m.val + 1 →
+      (state 22509 b.val).1 ^ (m.val + 1) = (state 22509 a.val).1 →
+      (b.val = a.val ∧ (a.val % 24 = 13 → (m.val + 1) % 10 = 1) ∧
+        (a.val % 24 = 9 → (m.val + 1) % 60 = 1)) ∨
+      (b.val = 49 ∧ a.val = 109 ∧ m.val + 1 = 73) := by
+    decide +kernel
+  have hodd : j % 2 = 1 := Nat.odd_iff.mp hj
+  have ht := table ⟨k % 120, by omega⟩
+    (by simpa only [Nat.mod_mod_of_dvd _ (by decide : 24 ∣ 120)] using hc)
+    ⟨i % 120, by omega⟩
+    (by simpa only [Nat.mod_mod_of_dvd _ (by decide : 60 ∣ 120)] using hi)
+    ⟨(j - 1) % 120, by omega⟩ (by dsimp only; omega) (by dsimp only; omega) hr
+  dsimp only at ht
+  rcases ht with h | ⟨hi', hk', he'⟩
+  · have hm24 : k % 120 % 24 = k % 24 := Nat.mod_mod_of_dvd _ (by decide)
+    rw [hm24] at h
+    omega
+  · have hp31 : ∀ w : ZMod 31, w ^ 121 = w := by decide +kernel
+    have hr31 := reduced 31 960 (by decide +kernel) (hp31 _)
+    have hcross : ∀ a : Fin 960, a.val % 120 = 49 →
+        ∀ b : Fin 960, b.val % 120 = 109 →
+        (state 31 a.val).1 ^ 73 ≠ (state 31 b.val).1 := by
+      decide +kernel
+    apply False.elim
+    apply hcross ⟨i % 960, by omega⟩
+      (by simpa only [Nat.mod_mod_of_dvd _ (by decide : 120 ∣ 960)] using hi')
+      ⟨k % 960, by omega⟩
+      (by simpa only [Nat.mod_mod_of_dvd _ (by decide : 120 ∣ 960)] using hk')
+    exact (show e = 73 from he') ▸ hr31
+
 set_option maxHeartbeats 4000000 in
+/-- The gap k-ij is controlled uniformly in j. Clearing logarithms turns the
+two needed rational approximations into comparisons of positive integers. -/
+theorem logarithmic_power_gap {r : ℝ} (hrlo : 3086130 / 1000000 ≤ r)
+    (hrhi : r ≤ 3086131 / 1000000) (i k j : ℕ) (hj : 11 ≤ j)
+    (x z : ℝ) (hx : 99077/5 * r^i < x ∧ x < 99088/5 * r^i)
+    (hz : 99077/5 * r^k < z ∧ z < 99088/5 * r^k) (he : x^j = z) :
+    957 * (j-1) + 109 * (i*j) < 109*k ∧ 50*k < 439*(j-1) + 50*(i*j) := by
+  let L : ℝ := 99077 / 5
+  let U : ℝ := 99088 / 5
+  have hL : 0 < L := by norm_num [L]
+  have hU : 0 < U := by norm_num [U]
+  have hr : 1 < r := by linarith only [hrlo]
+  have rp : 0 < r := zero_lt_one.trans hr
+  have rl := Real.log_pos hr
+  have lu := Real.log_lt_log hL (show L < U by norm_num [L, U])
+  have lower : 957 * Real.log r + 11 * Real.log U < 120 * Real.log L := by
+    have h : r^957 * U^11 < L^120 := by
+      apply lt_of_le_of_lt (mul_le_mul_of_nonneg_right
+        (pow_le_pow_left₀ rp.le hrhi 957) (pow_nonneg hU.le 11))
+      rw [show (957:ℕ) = 87 * 11 by decide, pow_mul]
+      norm_num [L, U]
+    have w := Real.log_lt_log (by positivity) h
+    rw [Real.log_mul (by positivity) (by positivity), Real.log_pow, Real.log_pow, Real.log_pow] at w
+    norm_num at w
+    exact w
+  have upper : 55 * Real.log U < 439 * Real.log r + 5 * Real.log L := by
+    have h : U^55 < r^439 * L^5 := by
+      apply lt_of_lt_of_le _ (mul_le_mul_of_nonneg_right
+        (pow_le_pow_left₀ (by norm_num) hrlo 439) (pow_nonneg hL.le 5))
+      rw [show (439:ℕ) = 73 * 6 + 1 by decide, pow_succ (3086130/1000000 : ℝ) (73 * 6), pow_mul]
+      norm_num [L, U]
+    have w := Real.log_lt_log (by positivity) h
+    rw [Real.log_mul (by positivity) (by positivity), Real.log_pow, Real.log_pow, Real.log_pow] at w
+    norm_num at w
+    exact w
+  have bounds (n : ℕ) (w : ℝ) (hw : L * r^n < w ∧ w < U * r^n) :
+      Real.log L + n * Real.log r < Real.log w ∧ Real.log w < Real.log U + n * Real.log r := by
+    have hp : 0 < L * r^n := by positivity
+    have a := Real.log_lt_log hp hw.1
+    have b := Real.log_lt_log (hp.trans hw.1) hw.2
+    rw [Real.log_mul hL.ne' (by positivity), Real.log_pow] at a
+    rw [Real.log_mul hU.ne' (by positivity), Real.log_pow] at b
+    exact ⟨a,b⟩
+  have logeq : (j : ℝ) * Real.log x = Real.log z := by rw [← Real.log_pow, he]
+  have hjr : 11 ≤ (j : ℝ) := by exact_mod_cast hj
+  have hjp : 0 < (j : ℝ) := by linarith only [hjr]
+  have h10 : 10 ≤ (j : ℝ) - 1 := by linarith only [hjr]
+  have dw := mul_le_mul_of_nonneg_right h10 (sub_nonneg.mpr lu.le)
+  obtain ⟨xl, xu⟩ := bounds i x hx
+  obtain ⟨zl, zu⟩ := bounds k z hz
+  constructor
+  · have w : 957 * ((j:ℝ)-1) + 109 * (i*(j:ℝ)) < 109*(k:ℝ) := by
+      by_contra! hn
+      linarith only [mul_le_mul_of_nonneg_right hn rl.le, logeq, zu, dw, lu,
+        mul_lt_mul_of_pos_left xl hjp, mul_lt_mul_of_pos_left lower (by linarith only [h10] : 0 < (j:ℝ)-1)]
+    rw [← Nat.cast_one (R := ℝ), ← Nat.cast_sub (by omega : 1 ≤ j)] at w
+    exact_mod_cast w
+  · have w : 50*(k:ℝ) < 439*((j:ℝ)-1) + 50*(i*(j:ℝ)) := by
+      by_contra! hn
+      linarith only [mul_le_mul_of_nonneg_right hn rl.le, logeq, zl, dw,
+        mul_lt_mul_of_pos_left xu hjp, mul_lt_mul_of_pos_left upper (by linarith only [h10] : 0 < (j:ℝ)-1)]
+    rw [← Nat.cast_one (R := ℝ), ← Nat.cast_sub (by omega : 1 ≤ j)] at w
+    exact_mod_cast w
+
+set_option maxHeartbeats 1000000 in
+/-- The gap estimates and the index congruence place a rational number
+strictly between 533/654 and 163/200. The two positive cross differences
+give an explicit lower bound for the denominator. -/
+theorem large_exponent_of_gap (i k j : ℕ) (hk : k % 48 = 13 ∨ k % 24 = 9)
+    (hj : 11 ≤ j) (hi : i % 120 = k % 120)
+    (hj1 : k % 48 = 13 → j % 10 = 1) (hj2 : k % 24 = 9 → j % 60 = 1)
+    (hlo : 957 * (j - 1) + 109 * (i * j) < 109 * k)
+    (hhi : 50 * k < 439 * (j - 1) + 50 * (i * j)) :
+    (k % 48 = 13 → 4271 ≤ j) ∧ (k % 24 = 9 → 12541 ≤ j) := by
+  have multiple : ∃ t, i * j = i + (j - 1) + 120 * t := by
+    rcases hk with h | h
+    · have h₁ := hj1 h
+      have hi' : i = 12 * (i / 12) + 1 := by omega
+      have hj' : j = 10 * (j / 10) + 1 := by omega
+      refine ⟨(i / 12) * (j / 10), ?_⟩
+      conv_lhs => rw [hi', hj']
+      rw [show j - 1 = 10 * (j / 10) by omega]
+      conv_rhs => lhs; lhs; rw [hi']
+      ring
+    · have h₂ := hj2 h
+      have hi' : i = 2 * (i / 2) + 1 := by omega
+      have hj' : j = 60 * (j / 60) + 1 := by omega
+      refine ⟨(i / 2) * (j / 60), ?_⟩
+      conv_lhs => rw [hi', hj']
+      rw [show j - 1 = 60 * (j / 60) by omega]
+      conv_rhs => lhs; lhs; rw [hi']
+      ring
+  obtain ⟨t, ht⟩ := multiple
+  have hmod : i * j ≡ k + (j - 1) [MOD 120] := by
+    rw [ht, Nat.ModEq, Nat.add_mul_mod_self_left, Nat.add_mod, hi, ← Nat.add_mod]
+  obtain ⟨q, hq⟩ := (Nat.modEq_iff_dvd' (show i * j ≤ k + (j - 1) by omega)).mp hmod
+  let m := (j - 1) / 10
+  have hm : j - 1 = 10 * m := by dsimp only [m]; omega
+  clear hmod ht t hi hj1 hk
+  have hleft : 533 * m < 654 * q := by omega
+  have hright : 200 * q < 163 * m := by omega
+  clear hlo hhi hq i
+  let a := 163 * m - 200 * q
+  let b := 654 * q - 533 * m
+  have ha : 1 ≤ a := by dsimp only [a]; omega
+  have hb : 1 ≤ b := by dsimp only [b]; omega
+  have hlin : m = 327 * a + 100 * b := by dsimp only [a, b]; omega
+  constructor
+  · intro _
+    omega
+  · intro h
+    have h₆ : 6 ∣ m := by have := hj2 h; omega
+    have ha₂ : 2 ∣ a := by dsimp only [a]; omega
+    have hb₆ : 6 ∣ b := by dsimp only [b]; omega
+    omega
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 5000000 in
 theorem exclude_candidate_powers :
     let PairState := (List ℕ × ℕ × ℕ × ℕ)
     let PairSeed := (([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
@@ -1172,7 +1617,10 @@ theorem exclude_candidate_powers :
       (∀ j, 2 ≤ j → X k ^ j ≠ Y k) ∧
       (k + 9 < 3 * padicValNat 2 (Y k) → k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10) ∧
       (k % 12 = 9 → (Y k : ZMod 9) = 5) ∧ (k % 12 = 10 → (Y k : ZMod 9) = 6) ∧
-      (k % 12 = 1 → (∀ u, u ^ 2 ≠ Y k) ∧ ∀ u, u ^ 5 ≠ Y k) := by
+      (k % 12 = 1 → ∀ u, u ^ 2 ≠ Y k) ∧
+      (∀ u j, u ∈ (q k).1 → 11 ≤ j → Odd j → (k % 12 = 1 ∨ k % 12 = 9) → u ^ j = Y k →
+        (k % 48 = 13 ∨ k % 24 = 9) ∧ (∃ i < k, i % 120 = k % 120 ∧ u = Y i) ∧
+        (k % 48 = 13 → j % 10 = 1 ∧ 4271 ≤ j) ∧ (k % 24 = 9 → j % 60 = 1 ∧ 12541 ≤ j)) := by
   intro PairState PairSeed FirstValue SecondValue PairStep q X Y
   have pair_advance (k : ℕ) :
       q (k + 1) = ((q k).1 ++ [X k, Y k], Y k, 2 * (q k).2.1, (q k).2.2.1) := by
@@ -1346,9 +1794,9 @@ theorem exclude_candidate_powers :
     exact ⟨h.1, h.2.trans (mul_lt_mul_of_pos_right (by norm_num) (pow_pos hr n))⟩
   have yBand {n : ℕ} (hn : 3 ≤ n) :
       15650 * r ^ n < (Y n : ℝ) ∧ (Y n : ℝ) < 19850 * r ^ n := by
-    have h := cubic_y_bounds (fun k => (Y k : ℝ)) hrlo hrhi hroot
+    have h := (cubic_y_bounds (fun k => (Y k : ℝ)) hrlo hrhi hroot
       (fun k => (pair_recurrences k).2) (by exact_mod_cast y0) (by exact_mod_cast y1)
-      (by exact_mod_cast y2) hn
+      (by exact_mod_cast y2) hn).1
     exact ⟨(mul_lt_mul_of_pos_right (by norm_num) (pow_pos hr n)).trans h.1, h.2⟩
   have first_band (n : ℕ) : 3 / 5 < θ (X n) ∧ θ (X n) < 230 := by
     dsimp only [θ]
@@ -1383,16 +1831,139 @@ theorem exclude_candidate_powers :
           ⟨(xlarge k).ne, fun _ => (ylarge k).ne⟩)
     · exact ⟨normalized_excludes_high_power hr hj (bases k u hu hne) (first_band k),
         fun h => normalized_excludes_high_power hr hj (bases k u hu hne) (second_band k h)⟩
-  intro k
-  have highY : k + 9 < 3 * padicValNat 2 (Y k) ↔ k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10 := by
+  have highY (k : ℕ) : k + 9 < 3 * padicValNat 2 (Y k) ↔
+      k % 12 = 1 ∨ k % 12 = 9 ∨ k % 12 = 10 := by
     have h := second_pair_high_valuation_int (fun j => (Y j : ℤ)) yInt
       (by exact_mod_cast y0) (by exact_mod_cast y1) (by exact_mod_cast y2)
       (fun j => by exact_mod_cast (lt_trans Nat.zero_lt_one (ylarge j)).ne') k
     simpa only [padicValInt.of_nat] using h
+  have cap (n : ℕ) :
+      (n % 6 = 0 → 3 * padicValNat 2 (Y n) < n + 9) ∧
+      ((n % 12 = 1 ∨ n % 12 = 9) → n + 15 < 3 * padicValNat 2 (Y n) →
+        n % 48 = 13 ∨ n % 24 = 9) := by
+    have h := second_valuation_cap (fun j => (Y j : ℤ)) yInt
+      (by exact_mod_cast y0) (by exact_mod_cast y1) (by exact_mod_cast y2)
+      (fun j => by exact_mod_cast (lt_trans Nat.zero_lt_one (ylarge j)).ne') n
+    simpa only [padicValInt.of_nat] using h
+  have yupper (n : ℕ) : θ (Y n) < 230 := by
+    by_cases small : n < 3
+    · exact (early_pairs_normalization r hrlo hrhi n small).2.1
+    have hw := vy n
+    have hlo : n + 4 ≤ 3 * padicValNat 2 (Y n) := by omega
+    exact normalized_upper hrlo (yBand (by omega : 3 ≤ n)).2 hlo (by norm_num) (by norm_num)
+  have small_base (u : ℕ) (hv : padicValNat 2 u = 4) (hu : u ≤ 61552) : θ u ≤ 1 / 5 := by
+    dsimp only [θ]
+    rw [hv]
+    apply (div_le_iff₀ (pow_pos hr _)).2
+    have h : (u : ℝ) ≤ 61552 := by exact_mod_cast hu
+    exact h.trans ((by norm_num : (61552 : ℝ) ≤ 1 / 5 * (3086130 / 1000000 : ℝ) ^ (3 * 4)).trans
+      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by norm_num) hrlo _) (by norm_num)))
+  intro k
+  have residue_restriction (u j : ℕ) (hu : u ∈ (q k).1) (hj : 11 ≤ j) (hodd : Odd j)
+      (hk : k % 12 = 1 ∨ k % 12 = 9) (he : u ^ j = Y k) :
+      (k % 48 = 13 ∨ k % 24 = 9) ∧ (∃ i < k, i % 120 = k % 120 ∧ u = Y i) ∧
+        (k % 48 = 13 → j % 10 = 1 ∧ 4271 ≤ j) ∧ (k % 24 = 9 → j % 60 = 1 ∧ 12541 ≤ j) := by
+    have h5 : ¬5 ∣ j := by
+      rintro ⟨v, hv⟩
+      apply second_pair_not_fifth_power Y yInt y0 y1 y2 k hk (u ^ v)
+      rwa [← pow_mul, Nat.mul_comm v 5, ← hv]
+    have hpow : θ (Y k) = θ u ^ j := by
+      rw [← he]
+      exact normalized_power r u j
+    have base_val {i : ℕ} (h : 15650 * r ^ i < (u : ℝ)) :
+        i + 9 ≤ 3 * padicValNat 2 u := by
+      by_contra hbad
+      have hv : 3 * padicValNat 2 u ≤ i + 8 := by omega
+      have hb : 9 / 5 < θ u := normalized_lower hrlo hrhi h hv (by norm_num) (by norm_num)
+      have bound := (pow_le_pow_right₀ (by norm_num : (1 : ℝ) ≤ 9 / 5) hj).trans
+        (pow_le_pow_left₀ (by norm_num) hb.le j)
+      rw [← hpow] at bound
+      exact (by norm_num : ¬(9 / 5 : ℝ) ^ 11 < 230) (bound.trans_lt (yupper k))
+    have candidates := structural_residues X Y xInt x0 x1 x2 yInt y0 y1 y2 k u j hk hodd h5 he
+    have passes : (u = 752 ∧ k % 120 = 117) ∨ ∃ i < k, i % 60 = k % 60 ∧ u = Y i := by
+      apply candidates
+      rcases term_origin k u hu with hs | ⟨i, hi, h | h⟩
+      · exact Or.inl hs
+      · refine Or.inr ⟨i, hi, Or.inl ⟨h, ?_⟩⟩
+        by_cases small : i < 3
+        · exact Or.inl small
+        right
+        have hv := base_val (i := i) (by rw [h]; exact (xBand (by omega)).1)
+        rw [h, vx] at hv
+        split at hv <;> omega
+      · refine Or.inr ⟨i, hi, Or.inr ⟨h, ?_⟩⟩
+        by_cases small : i < 3
+        · exact Or.inl small
+        have hv := base_val (i := i) (by rw [h]; exact (yBand (by omega)).1)
+        rw [h] at hv
+        rcases hv.eq_or_lt with hv' | hv'
+        · have hv₀ := (cap i).1
+          omega
+        · have hv₁ := (highY i).mp hv'
+          omega
+    have tiny : θ u ≤ 1 / 5 := by
+      rcases passes with ⟨h, _⟩ | ⟨i, _, hi, h⟩
+      · rw [h]
+        exact small_base _ (by decide +kernel) (by decide)
+      rw [h]
+      have hclass : i % 12 = 1 ∨ i % 12 = 9 := by
+        have hm := congrArg (fun n : ℕ => n % 12) hi
+        simp only [Nat.mod_mod_of_dvd _ (by decide : 12 ∣ 60)] at hm
+        omega
+      by_cases small : i < 3
+      · rw [show i = 1 by omega, y1]
+        exact small_base _ (by decide +kernel) (by decide)
+      have high := (highY i).mpr (by omega)
+      have hv : i + 11 ≤ 3 * padicValNat 2 (Y i) := by omega
+      exact (normalized_upper hrlo (yBand (by omega : 3 ≤ i)).2 hv
+        (c := 1/5) (by norm_num) (by norm_num)).le
+    have decay : θ (Y k) ≤ 1 / 100000 := by
+      rw [hpow]
+      have ht : 0 ≤ θ u := div_nonneg (Nat.cast_nonneg u) (pow_nonneg hr.le _)
+      have bounds : (1 / 5 : ℝ) ^ j ≤ (1 / 5 : ℝ) ^ 11 := by
+        rw [show j = 11 + (j - 11) by omega, pow_add]
+        exact mul_le_of_le_one_right (by positivity) (pow_le_one₀ (by norm_num) (by norm_num))
+      exact (pow_le_pow_left₀ ht tiny j).trans (bounds.trans (by norm_num))
+    have strong : k + 15 < 3 * padicValNat 2 (Y k) := by
+      clear passes
+      by_contra! hbad
+      apply (not_lt_of_ge decay)
+      by_cases small : k < 3
+      · rw [show k = 1 by omega, y1]
+        dsimp only [θ]
+        rw [show padicValNat 2 61552 = 4 by decide +kernel]
+        apply (lt_div_iff₀ (pow_pos hr _)).2
+        have h : (1 / 100000 : ℝ) * r ^ (3 * 4) ≤ 1 / 100000 * (3086131 / 1000000 : ℝ) ^ (3 * 4) :=
+          mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hrhi _) (by norm_num)
+        exact h.trans_lt (by norm_num)
+      exact normalized_lower hrlo hrhi (yBand (Nat.le_of_not_gt small)).1 hbad (by norm_num) (by norm_num)
+    have hindex := (cap k).2 hk strong
+    have no : ¬(u = 752 ∧ k % 120 = 117) := by
+      rintro ⟨_, h⟩
+      have hm : k % 24 = 21 := by
+        rw [← Nat.mod_mod_of_dvd k (by decide : 24 ∣ 120), h]
+      omega
+    obtain ⟨i, hi, hmod, hbase⟩ := passes.resolve_left no
+    have eq : Y i ^ j = Y k := by rwa [← hbase]
+    obtain ⟨hh, e1, e9⟩ := power_residue_jump Y yInt y0 y1 y2 i k j hindex hmod hodd h5 eq
+    have tight (n : ℕ) (hn : 9 ≤ n) :
+        99077/5 * r^n < (Y n : ℝ) ∧ (Y n : ℝ) < 99088/5 * r^n :=
+      (cubic_y_bounds (fun k => (Y k : ℝ)) hrlo hrhi hroot
+        (fun k => (pair_recurrences k).2) (by exact_mod_cast y0) (by exact_mod_cast y1)
+        (by exact_mod_cast y2) (show 3 ≤ n by omega)).2 hn
+    have h9 : 9 ≤ i := by
+      have r24 : i % 24 = k % 24 := by
+        rw [← Nat.mod_mod_of_dvd i (by decide : 24 ∣ 120), hh,
+          Nat.mod_mod_of_dvd _ (by decide : 24 ∣ 120)]
+      omega
+    obtain ⟨lo,up⟩ := logarithmic_power_gap hrlo hrhi i k j hj _ _
+      (tight i h9) (tight k (h9.trans hi.le)) (by exact_mod_cast eq)
+    obtain ⟨big, bigger⟩ := large_exponent_of_gap i k j hindex hj hh e1 e9 lo up
+    exact ⟨hindex, ⟨i, hi, hh, hbase⟩, fun h => ⟨e1 h, big h⟩, fun h => ⟨e9 h, bigger h⟩⟩
   have modNine := second_residues_mod_nine Y yInt y0 y1 y2 k
   refine ⟨?_, fun u j hu hj => excludes_high k u j hu hj, same_pair_power_avoids k,
-    highY.mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega),
-    fun hk => ⟨no_second_square Y yInt y0 y1 y2 k hk, second_pair_not_fifth_power Y yInt y0 y1 y2 k hk⟩⟩
+    (highY k).mp, fun hk => modNine.1 (by omega), fun hk => modNine.2 (by omega),
+    no_second_square Y yInt y0 y1 y2 k, residue_restriction⟩
   intro e
   refine ⟨fun u hu => (avoid k e u hu).1, ?_⟩
   intro u hu
@@ -1462,39 +2033,40 @@ namespace OMA.R_oeis_a126326_R1_H2_R1
 
 open OMA.A126326
 
-/-- At indices congruent to one, the remaining odd powers have exponent prime to five. -/
+/-- Only powers of earlier second terms in the same class modulo 120
+can survive at indices congruent to thirteen modulo forty-eight. -/
 def H1 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
   let seed : List ℕ × ℕ × ℕ × ℕ :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
-  ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    k % 12 = 1 → ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ ¬5 ∣ j ∧ u ^ j = x + h
+  let y (i : ℕ) := let (_, e, h, d) := step^[i] seed; 2 * e + h - d + h
+  ∀ k, k % 48 = 13 → ¬∃ i < k, i % 120 = k % 120 ∧
+    ∃ j : ℕ, 4271 ≤ j ∧ j % 10 = 1 ∧ y i ^ j = y k
 
-/-- The remaining odd powers at indices congruent to nine have exponent prime to three. -/
+/-- At the remaining indices congruent to nine modulo twenty-four, the
+exponent is at least 12541 and congruent to one modulo sixty. -/
 def H2 : Prop :=
   let step : (List ℕ × ℕ × ℕ × ℕ) → (List ℕ × ℕ × ℕ × ℕ) :=
     fun (l, e, h, d) => let x := 2 * e + h - d; (l ++ [x, x + h], x + h, 2 * e, h)
   let seed : List ℕ × ℕ × ℕ × ℕ :=
     ([1, 2, 5, 9, 13, 31, 35, 92, 118, 280, 516, 752, 1618, 1968, 5090, 6594],
       6594, 3936, 1504)
-  ∀ k, let (l, e, h, d) := step^[k] seed; let x := 2 * e + h - d
-    k % 12 = 9 → ¬∃ u ∈ l, ∃ j : ℕ, 11 ≤ j ∧ Odd j ∧ ¬3 ∣ j ∧ u ^ j = x + h
+  let y (i : ℕ) := let (_, e, h, d) := step^[i] seed; 2 * e + h - d + h
+  ∀ k, k % 24 = 9 → ¬∃ i < k, i % 120 = k % 120 ∧
+    ∃ j : ℕ, 12541 ≤ j ∧ j % 60 = 1 ∧ y i ^ j = y k
 
 theorem main : H1 → H2 → OMA.R_oeis_a126326_R1.H2 := by
   intro hodd hother k
-  have less := hodd k
-  have more := hother k
-  obtain ⟨bounded, high, same, exceptional, r9, r10, powers⟩ := exclude_candidate_powers k
-  apply finish_power_exclusion (k := k) bounded high same exceptional r9 r10 (fun hk => (powers hk).1)
+  obtain ⟨bounded, high, same, exceptional, r9, r10, square, powers⟩ := exclude_candidate_powers k
+  apply finish_power_exclusion (k := k) bounded high same exceptional r9 r10 square
   rintro ⟨u, hu, j, hj, hoddj, hk, hpow⟩
-  rcases hk with h | ⟨h, h3⟩
-  · by_cases h5 : 5 ∣ j
-    · obtain ⟨v, hv⟩ := h5
-      apply (powers h).2 (u ^ v)
-      rwa [← pow_mul, Nat.mul_comm v 5, ← hv]
-    · exact less h ⟨u, hu, j, hj, hoddj, h5, hpow⟩
-  · exact more h ⟨u, hu, j, hj, hoddj, h3, hpow⟩
+  have hc : k % 12 = 1 ∨ k % 12 = 9 := by omega
+  obtain ⟨hindex, ⟨i, hi, hmod, hbase⟩, p, q⟩ := powers u j hu hj hoddj hc hpow
+  rw [hbase] at hpow
+  rcases hindex with h | h
+  · exact hodd k h ⟨i, hi, hmod, j, (p h).2, (p h).1, hpow⟩
+  · exact hother k h ⟨i, hi, hmod, j, (q h).2, (q h).1, hpow⟩
 
 end OMA.R_oeis_a126326_R1_H2_R1

@@ -1,182 +1,104 @@
 import OMAStatements.S_mse_1054560
 
-open Polynomial Filter OMA.S_mse_1054560
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/390edd58e8a2dfcb9207c7be6c728064eb4f7223/proofs/mse-1054560.lean
 
-namespace OMA.Mse1054560Proof
+open OMA.S_mse_1054560 Polynomial Filter Finset
 
-noncomputable def restrictFamily (F : Finset ℤ[X]) (a b : ℤ) : Finset ℤ[X] :=
-  F.image fun f => f.comp (C a * X + C b)
+private theorem affine {a b : ℤ} (ha : 0 < a) :
+    Tendsto (fun x : ℤ => a*x+b) atTop atTop :=
+  tendsto_atTop_add_const_right _ _ (tendsto_id.const_mul_atTop' ha)
 
-theorem affineGrowth {a : ℤ} (ha : 0 < a) (b : ℤ) :
-    Tendsto (fun x : ℤ => a*x+b) atTop atTop := by
-  apply tendsto_atTop.2
-  intro k
-  filter_upwards [eventually_ge_atTop (max 0 (k-b))] with x hx
-  have hx0 : 0 ≤ x := le_trans (le_max_left _ _) hx
-  have hxk : k-b ≤ x := le_trans (le_max_right _ _) hx
-  nlinarith [mul_nonneg (show 0 ≤ a-1 by omega) hx0]
-
-theorem linearGrowth {f : ℤ[X]} (hf : linearForm f) : growing f := by
-  obtain ⟨a,b,ha,rfl⟩ := hf
-  simpa [growing] using affineGrowth (show (0 : ℤ) < a by exact_mod_cast ha) (b : ℤ)
-
-theorem restrictLinear {F : Finset ℤ[X]} (hF : dicksonFamily F)
-    {a b : ℤ} (ha : 0 < a) (hb : 0 ≤ b) : dicksonFamily (restrictFamily F a b) := by
-  intro q hq
-  obtain ⟨f,hf,rfl⟩ := Finset.mem_image.mp hq
-  obtain ⟨s,t,hs,rfl⟩ := hF f hf
-  refine ⟨s*a.toNat, s*b.toNat+t, Nat.mul_pos hs (by omega), ?_⟩
-  simp [add_comp, mul_comp, Int.toNat_of_nonneg ha.le, Int.toNat_of_nonneg hb,
-    Nat.cast_mul, Nat.cast_add, mul_add, ← mul_assoc, add_assoc]
-
-theorem restrictBunyakovsky {F : Finset ℤ[X]} (hF : bunyakovskyFamily F)
-    {a b : ℤ} (ha : 0 < a) : bunyakovskyFamily (restrictFamily F a b) := by
-  obtain ⟨f,rfl,hgrow,hirr⟩ := hF
-  let L : ℤ[X] := C a * X + C b
-  refine ⟨f.comp L, by simp [restrictFamily, L], ?_, ?_⟩
-  · simpa [growing, L, eval_comp, Function.comp_def] using hgrow.comp (affineGrowth ha b)
-  · let _ : Invertible (a : ℚ) := invertibleOfNonzero (by exact_mod_cast ha.ne')
-    let e := algEquivCMulXAddC (a : ℚ) (b : ℚ)
-    have hi : Irreducible (e (f.map (Int.castRingHom ℚ))) :=
-      (MulEquiv.irreducible_iff e.toRingEquiv.toMulEquiv).2 hirr
-    simpa [e, L, map_comp, algEquivCMulXAddC_apply, ← comp_eq_aeval] using hi
-
-def validOn (F : Finset ℤ[X]) (a b : ℤ) : Prop :=
-  ∀ q : ℕ, q.Prime → ∃ x : ℤ, ∀ f ∈ F, ¬ (q : ℤ) ∣ f.eval (a*x+b)
-
-theorem admissibleImage {F : Finset ℤ[X]} {a b : ℤ} (h : validOn F a b) :
-    admissible (restrictFamily F a b) := by
-  intro q hq
-  obtain ⟨x,hx⟩ := h q hq
-  refine ⟨x, ?_⟩
-  intro g hg
-  obtain ⟨f,hf,rfl⟩ := Finset.mem_image.mp hg
-  simpa [eval_comp] using hx f hf
-
-theorem evalCongr {u v m : ℤ} (h : u ≡ v [ZMOD m]) (f : ℤ[X]) :
-    f.eval u ≡ f.eval v [ZMOD m] :=
-  Int.modEq_iff_dvd.mpr (h.dvd.trans (sub_dvd_eval_sub v u f))
-
-theorem distinctPrime {p : ℕ} (hp : p.Prime) {z : ℤ} (hz : positivePrime z)
-    (hne : z ≠ (p : ℤ)) : ¬ (p : ℤ) ∣ z := by
+private theorem separate {p : ℕ} (hp : p.Prime) {z : ℤ}
+    (hz : positivePrime z) (hne : z ≠ p) : ¬ (p:ℤ) ∣ z := by
   obtain ⟨q,hq,rfl⟩ := hz
-  intro hd
-  exact hne (by exact_mod_cast ((Nat.prime_dvd_prime_iff_eq hp hq).mp
-    (Int.natCast_dvd_natCast.mp hd)).symm)
+  exact fun h => hne (by exact_mod_cast
+    ((Nat.prime_dvd_prime_iff_eq hp hq).mp (Int.natCast_dvd_natCast.mp h)).symm)
 
-theorem refineValid {F : Finset ℤ[X]} {a b t : ℤ} {p : ℕ} (hp : p.Prime)
-    (h : validOn F a b) (ht : ∀ f ∈ F, ¬ (p : ℤ) ∣ f.eval (a*t+b)) :
-    validOn F (a*p) (a*t+b) := by
-  intro q hq
-  by_cases heq : p = q
-  · subst q
-    exact ⟨0, by simpa using ht⟩
-  obtain ⟨y,hy⟩ := h q hq
-  obtain ⟨u,hu⟩ := Int.mod_coprime ((Nat.coprime_primes hp hq).2 heq)
-  refine ⟨u*(y-t), ?_⟩
-  have hxy : (a*(p : ℤ))*(u*(y-t))+(a*t+b) ≡ a*y+b [ZMOD (q : ℤ)] := by
-    convert ((hu.mul_right (y-t)).mul_left a).add_right (a*t+b) using 1 <;> ring
-  exact fun f hf hd => hy f hf ((evalCongr hxy f).dvd_iff.mp hd)
+private theorem transfer {a b m : ℤ} (h : a ≡ b [ZMOD m]) (f : ℤ[X]) :
+    m ∣ f.eval a ↔ m ∣ f.eval b :=
+  (Int.modEq_iff_dvd.mpr (h.dvd.trans (sub_dvd_eval_sub b a f))).dvd_iff
 
-theorem eventuallyDistinct {F : Finset ℤ[X]} {g : ℤ[X]} (hg : g ∉ F) :
-    ∀ᶠ x : ℤ in atTop, ∀ f ∈ F, f.eval x ≠ g.eval x := by
-  apply (eventually_all_finset F).2
-  intro f hf
-  have hfg : f ≠ g := fun e => hg (e ▸ hf)
-  have h := (finite_setOfPred_isRoot (sub_ne_zero.mpr hfg)).compl_mem_cofinite
-  simpa [Set.mem_compl_iff, IsRoot, sub_eq_zero] using atTop_le_cofinite h
-
--- An admissible progression keeps supplying prime values. Each refinement
--- fixes one extra composite value throughout a tail of a subprogression.
-theorem solveOn (F G : Finset ℤ[X])
-    (base : ∀ a b : ℤ, 0 < a → 0 ≤ b → validOn F a b →
-      ∃ᶠ x : ℤ in atTop, realizes F ∅ (a*x+b))
-    (disj : Disjoint F G) (growth : ∀ g ∈ G, growing g)
-    (a b : ℤ) (ha : 0 < a) (hb : 0 ≤ b) (hv : validOn F a b) :
-    ∃ᶠ x : ℤ in atTop, realizes F G (a*x+b) := by
-  classical
-  induction G using Finset.induction_on generalizing a b with
-  | empty => exact base a b ha hb hv
-  | @insert g G hg ih =>
-    have dG : Disjoint F G := disj.mono_right (Finset.subset_insert _ _)
-    have dgf : g ∉ F := fun h => Finset.disjoint_left.mp disj h (Finset.mem_insert_self _ _)
-    have gG : ∀ s ∈ G, growing s := fun s hs => growth s (Finset.mem_insert_of_mem hs)
-    have gg : growing g := growth g (Finset.mem_insert_self _ _)
-    have prev := ih dG gG a b ha hb hv
-    by_contra no
-    have notAll := not_frequently.mp no
-    have hlarge := (gg.comp (affineGrowth ha b)).eventually (eventually_gt_atTop (1 : ℤ))
-    have hdiff := (affineGrowth ha b).eventually (eventuallyDistinct dgf)
-    obtain ⟨t, ⟨⟨⟨⟨ht,hn⟩,hbig⟩,hne⟩,ht0⟩⟩ :=
-      ((((prev.and_eventually notAll).and_eventually hlarge).and_eventually hdiff).and_eventually
-        (eventually_ge_atTop (0 : ℤ))).exists
-    have hpos : positivePrime (g.eval (a*t+b)) := by
-      by_contra h
-      apply hn
-      refine ⟨ht.1, ?_⟩
-      intro s hs
-      rcases Finset.mem_insert.mp hs with he | hs
-      · subst s
-        exact ⟨hbig, h⟩
-      · exact ht.2 s hs
-    obtain ⟨p,hp,hpval⟩ := hpos
-    have ppos : 0 < (p : ℤ) := by exact_mod_cast hp.pos
-    have avoid : ∀ f ∈ F, ¬ (p : ℤ) ∣ f.eval (a*t+b) := by
-      intro f hf
-      apply distinctPrime hp (ht.1 f hf)
-      simpa only [← hpval] using hne f hf
-    have hv' := refineValid hp hv avoid
-    have slope := mul_pos ha ppos
-    have origin := add_nonneg (mul_nonneg ha.le ht0) hb
-    have nextSol := ih dG gG (a*p) (a*t+b) slope origin hv'
-    have beyond := (gg.comp (affineGrowth slope (a*t+b))).eventually
-      (eventually_gt_atTop (p : ℤ))
-    apply no
-    apply (affineGrowth ppos t).frequently
-    apply (nextSol.and_eventually beyond).mono
-    rintro k ⟨hk,hbound⟩
-    have arg : a*((p : ℤ)*k+t)+b = (a*p)*k+(a*t+b) := by ring
-    change realizes F (insert g G) (a*((p : ℤ)*k+t)+b)
-    rw [arg]
-    refine ⟨hk.1, ?_⟩
-    intro s hs
-    rcases Finset.mem_insert.mp hs with he | hs
-    · subst s
-      have modArg : (a*(p : ℤ))*k+(a*t+b) ≡ a*t+b [ZMOD (p : ℤ)] := by
-        apply Int.modEq_iff_dvd.mpr
-        exact ⟨-(a*k), by ring⟩
-      have divides := (evalCongr modArg g).dvd_iff.mpr (show (p : ℤ) ∣ g.eval (a*t+b) by rw [hpval])
-      change (p : ℤ) < g.eval ((a*p)*k+(a*t+b)) at hbound
-      have two : 2 ≤ (p : ℤ) := by exact_mod_cast hp.two_le
-      exact ⟨by omega, fun h => distinctPrime hp h (ne_of_gt hbound) divides⟩
-    · exact hk.2 s hs
-
-theorem equivalence (family : Finset ℤ[X] → Prop) (form : ℤ[X] → Prop)
-    (closed : ∀ F, family F → ∀ a b : ℤ, 0 < a → 0 ≤ b →
-      family (restrictFamily F a b)) (grow : ∀ g, form g → growing g) :
+-- Induct directly on admissible residue classes of the input.
+-- Only the empty case changes variables in the family of polynomials.
+private theorem strengthen (family : Finset ℤ[X] → Prop) (form : ℤ[X] → Prop)
+    (closed : ∀ F, family F → ∀ (m : ℕ) (b : ℤ), 0 < m → 0 ≤ b →
+      family (F.image fun f => f.comp (C (m:ℤ) * X + C b)))
+    (grow : ∀ g, form g → growing g) :
     ordinary family ↔ withComposites family form := by
-  constructor
-  · intro hord F G hF had hdis hform
-    have base (a b : ℤ) (ha : 0 < a) (hb : 0 ≤ b) (hv : validOn F a b) :
-        ∃ᶠ x : ℤ in atTop, realizes F ∅ (a*x+b) := by
-      apply (hord _ (closed F hF a b ha hb) (admissibleImage hv)).mono
-      intro x hx
-      refine ⟨?_, by simp⟩
-      intro f hf
-      have hh := hx.1 _ (Finset.mem_image_of_mem (fun f : ℤ[X] => f.comp (C a * X + C b)) hf)
-      simpa [eval_comp] using hh
-    have v : validOn F 1 0 := by simpa [validOn, admissible] using had
-    simpa using solveOn F G base hdis (fun g hg => grow g (hform g hg))
-      1 0 (by decide) (by decide) v
-  · intro hm F hF ha
-    exact hm F ∅ hF ha (by simp) (by simp)
-
-end OMA.Mse1054560Proof
-
-open OMA.Mse1054560Proof
+  refine ⟨?_, fun h F hf ha => h F ∅ hf ha (by simp) (by simp)⟩
+  intro h F G hf ha dis hg
+  suffices ∀ (m : ℕ) (b : ℤ), 0 < m → 0 ≤ b →
+      (∀ q : ℕ, q.Prime → q ∣ m → ∀ f ∈ F, ¬ (q:ℤ) ∣ f.eval b) →
+      ∃ᶠ n : ℤ in atTop, realizes F G n ∧ n ≡ b [ZMOD (m:ℤ)] from
+    (this 1 0 (by decide) le_rfl (fun q hq hd => (hq.not_dvd_one hd).elim)).mono
+      fun _ h => h.1
+  induction G using Finset.induction_on with
+  | empty =>
+    intro m b hm hb valid
+    apply (affine (b := b) (show (0:ℤ) < m by positivity)).frequently
+    have H := h _ (closed F hf m b hm hb)
+    simp only [admissible, realizes, forall_mem_image, eval_comp, eval_add, eval_mul,
+      eval_C, eval_X] at H
+    refine (H ?_).mono fun n hn => ⟨⟨fun _ h' => hn.1 h', by simp⟩, Int.modEq_iff_dvd.mpr ⟨-n, by ring⟩⟩
+    intro q hq
+    by_cases hd : q ∣ m
+    · exact ⟨0, by simpa using valid q hq hd⟩
+    obtain ⟨t,ht⟩ := ha q hq
+    obtain ⟨u,hu⟩ := Int.mod_coprime (hq.coprime_iff_not_dvd.mpr hd).symm
+    have he : (m:ℤ)*(u*(t-b))+b ≡ t [ZMOD (q:ℤ)] := by
+      convert (hu.mul_right (t-b)).add_right b using 1 <;> ring
+    exact ⟨u*(t-b), fun f h' hv => ht f h' ((transfer he f).mp hv)⟩
+  | @insert g G _ ih =>
+    intro m b hm hb valid
+    rw [forall_mem_insert] at hg
+    specialize ih (dis.mono_right (subset_insert _ _)) hg.2
+    have diff : ∀ᶠ n : ℤ in atTop, ∀ f ∈ F, f.eval n ≠ g.eval n := by
+      apply (eventually_all_finset F).mpr
+      intro f h'
+      have ne : f ≠ g := fun e => disjoint_left.mp dis h' (e ▸ mem_insert_self _ _)
+      simpa [Set.mem_compl_iff, IsRoot, sub_eq_zero] using
+        atTop_le_cofinite (finite_setOfPred_isRoot (sub_ne_zero.mpr ne)).compl_mem_cofinite
+    have large := grow g hg.1
+    by_contra no
+    obtain ⟨t,⟨⟨ht,htm⟩,hne,ht0,hgt,fail⟩⟩ :=
+      ((ih m b hm hb valid).and_eventually (diff.and ((eventually_ge_atTop 0).and
+        ((large.eventually (eventually_gt_atTop 1)).and (not_frequently.mp no))))).exists
+    have prime : positivePrime (g.eval t) := by
+      by_contra h'
+      exact fail ⟨⟨ht.1, (forall_mem_insert _ _ _).mpr ⟨⟨hgt,h'⟩,ht.2⟩⟩,htm⟩
+    obtain ⟨p,hp,he⟩ := prime
+    -- Freeze the prime value g(t) as a proper divisor throughout a tail.
+    have more := ih (m*p) t (Nat.mul_pos hm hp.pos) ht0 (by
+      intro q hq hd f h'
+      rcases hq.dvd_mul.mp hd with hqm | hqp
+      · exact fun h => valid q hq hqm f h' ((transfer
+          (htm.of_dvd (Int.natCast_dvd_natCast.mpr hqm)) f).mp h)
+      · obtain rfl := (Nat.prime_dvd_prime_iff_eq hq hp).mp hqp
+        exact separate hq (ht.1 f h') (he ▸ hne f h'))
+    apply no
+    apply (more.and_eventually (large.eventually (eventually_gt_atTop (p:ℤ)))).mono
+    rintro n ⟨⟨hn,hnm⟩,hbig⟩
+    rw [Nat.cast_mul] at hnm
+    refine ⟨⟨hn.1, (forall_mem_insert _ _ _).mpr ⟨⟨hgt.trans (by rwa [he]), ?_⟩,hn.2⟩⟩,
+      (hnm.of_dvd (dvd_mul_right _ _)).trans htm⟩
+    exact fun h => separate hp h hbig.ne' ((transfer
+      (hnm.of_dvd (dvd_mul_left _ _)) g).mpr (by rw [he]))
 
 theorem OMA.solution : type_of% @OMA.S_mse_1054560.main := by
-  exact ⟨equivalence dicksonFamily linearForm
-      (fun _ h _ _ ha hb => restrictLinear h ha hb) (fun _ h => linearGrowth h),
-    equivalence bunyakovskyFamily growing
-      (fun _ h _ _ ha _ => restrictBunyakovsky h ha) (fun _ h => h)⟩
+  refine ⟨strengthen _ _ ?_ ?_, strengthen _ _ ?_ (fun _ h => h)⟩
+  · intro F hf m b hm hb q hq
+    obtain ⟨f,hf',rfl⟩ := mem_image.mp hq
+    obtain ⟨s,t,hs,rfl⟩ := hf f hf'
+    refine ⟨s*m, s*b.toNat+t, Nat.mul_pos hs hm, ?_⟩
+    simp [add_comp, mul_comp, Int.toNat_of_nonneg hb, mul_add, ← mul_assoc, add_assoc]
+  · rintro _ ⟨a,b,ha,rfl⟩
+    simpa [growing] using affine (b := b) (show (0:ℤ) < a by positivity)
+  · rintro _ ⟨f,rfl,hg,hi⟩ m b hm _
+    let L : ℤ[X] := C (m:ℤ)*X+C b
+    refine ⟨f.comp L, by simp [L], ?_, ?_⟩
+    · simpa [growing, L, eval_comp, Function.comp_def] using
+        hg.comp (affine (b := b) (show (0:ℤ) < m by positivity))
+    · let _ : Invertible (m:ℚ) := invertibleOfNonzero (by positivity)
+      let e := algEquivCMulXAddC (m:ℚ) (b:ℚ)
+      simpa [e, L, map_comp, algEquivCMulXAddC_apply, ← comp_eq_aeval] using
+        (MulEquiv.irreducible_iff e.toRingEquiv.toMulEquiv).mpr hi

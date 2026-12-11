@@ -1,86 +1,45 @@
 import OMAStatements.S_mse_2722327
-import Mathlib
 
--- Problem: A limit involving the Thue–Morse sequence
--- Credit: @xor2k
--- Prouhet: t (2^n + k) = - t k for k < 2^n. Splitting the range k < 2^(n+1) into
--- k and 2^n + k and expanding (2^n + k)^j binomially shows by induction on n that
--- the sum of t k * k^j over k < 2^n vanishes for all j < n. Hence for n > m the
--- partial sums of the source are exactly 0 (the k = 0 term is 0 since m > 0).
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/694fff9c979c91f4c43591c9991f8e21d3575128/proofs/mse-2722327.lean
 
 open OMA.S_mse_2722327 Filter Topology Finset
 
-lemma t_two_mul (i : ℕ) : t (2 * i) = t i := by
-  rcases i with _ | i
-  · rfl
-  · have h : 2 * (i + 1) = (2 * i + 1) + 1 := by ring
-    rw [h, t]
-    have h2 : (2 * i + 1 + 1) / 2 = i + 1 := by omega
-    rw [h2, show 2 * i + 1 + 1 = 2 * (i + 1) by ring, pow_mul]
-    simp
-
-lemma t_two_mul_add_one (i : ℕ) : t (2 * i + 1) = - t i := by
-  rw [t]
-  have h2 : (2 * i + 1) / 2 = i := by omega
-  rw [h2, pow_succ, pow_mul]
-  simp
-
-lemma t_shift (n : ℕ) : ∀ k < 2 ^ n, t (2 ^ n + k) = - t k := by
-  induction n with
-  | zero =>
-    intro k hk
-    have : k = 0 := by simpa using hk
-    subst this
-    norm_num [t]
-  | succ n ih =>
-    intro k hk
-    rcases Nat.even_or_odd' k with ⟨i, rfl | rfl⟩
-    · have hi : i < 2 ^ n := by rw [pow_succ] at hk; omega
-      rw [show 2 ^ (n + 1) + 2 * i = 2 * (2 ^ n + i) by ring, t_two_mul, t_two_mul, ih i hi]
-    · have hi : i < 2 ^ n := by rw [pow_succ] at hk; omega
-      rw [show 2 ^ (n + 1) + (2 * i + 1) = 2 * (2 ^ n + i) + 1 by ring,
-        t_two_mul_add_one, t_two_mul_add_one, ih i hi]
-
-lemma prouhet (n : ℕ) : ∀ j < n, ∑ k ∈ range (2 ^ n), t k * (k : ℤ) ^ j = 0 := by
+-- Pair consecutive indices. Opposite signs turn each monomial into a
+-- difference of degree one less, without needing a shift formula for t.
+private lemma moments (n : ℕ) : ∀ j < n, ∑ k ∈ range (2 ^ n), t k * (k : ℤ) ^ j = 0 := by
   induction n with
   | zero => intro j hj; omega
   | succ n ih =>
     intro j hj
-    rw [pow_succ, mul_two, sum_range_add]
-    have h2 : ∑ k ∈ range (2 ^ n), t (2 ^ n + k) * ((2 ^ n + k : ℕ) : ℤ) ^ j
-        = - ∑ i ∈ range (j + 1), ((2 : ℤ) ^ n) ^ (j - i) * (j.choose i : ℤ) *
-            ∑ k ∈ range (2 ^ n), t k * (k : ℤ) ^ i := by
-      simp_rw [mul_sum]
-      rw [sum_comm, ← sum_neg_distrib]
-      apply sum_congr rfl
-      intro k hk
-      rw [t_shift n k (mem_range.mp hk)]
+    have pair (f : ℕ → ℤ) (m : ℕ) :
+        ∑ k ∈ range (2*m), f k = ∑ k ∈ range m, (f (2*k) + f (2*k+1)) := by
+      induction m with
+      | zero => simp
+      | succ m hm => rw [Nat.mul_succ, sum_range_succ, sum_range_succ, hm, sum_range_succ, add_assoc]
+    have rule (k : ℕ) : t k = (-1)^k * t (k/2) := by cases k <;> simp [t]
+    rw [pow_succ', pair]
+    have step (k : ℕ) :
+        t (2*k) * ((2*k : ℕ) : ℤ)^j + t (2*k+1) * ((2*k+1 : ℕ) : ℤ)^j =
+          -∑ i ∈ range j, (2:ℤ)^i * j.choose i * (t k * (k:ℤ)^i) := by
+      rw [rule (2*k), rule (2*k+1), pow_succ, pow_mul,
+        show (2*k+1)/2 = k by omega, show 2*k/2 = k by omega]
       push_cast
-      rw [add_comm, add_pow, mul_sum, ← sum_neg_distrib]
-      apply sum_congr rfl
-      intro i _
-      ring
-    rw [h2, sum_range_succ, Nat.sub_self, pow_zero, Nat.choose_self]
-    have h3 : ∑ i ∈ range j, ((2 : ℤ) ^ n) ^ (j - i) * (j.choose i : ℤ) *
-        ∑ k ∈ range (2 ^ n), t k * (k : ℤ) ^ i = 0 := by
-      apply sum_eq_zero
-      intro i hi
-      rw [ih i (by have := mem_range.mp hi; omega), mul_zero]
-    rw [h3]
-    push_cast
-    ring
+      rw [add_pow, sum_range_succ]
+      simp only [one_pow, Nat.choose_self, Nat.cast_one, mul_one]
+      rw [← sum_neg_distrib]
+      simp only [mul_add, mul_sum, mul_pow]
+      ring_nf
+    simp_rw [step]
+    rw [sum_neg_distrib, sum_comm]
+    simp only [← mul_sum]
+    exact neg_eq_zero.mpr (sum_eq_zero fun i hi => by rw [ih i (by have := mem_range.mp hi; omega), mul_zero])
 
 theorem OMA.solution : type_of% @OMA.S_mse_2722327.main := by
   intro m hm
   apply tendsto_atTop_of_eventually_const (i₀ := m + 1)
   intro n hn
-  have hpos : 0 < 2 ^ n := by positivity
-  have key := prouhet n m (by omega)
-  have e : ∑ k ∈ Ico 1 (2 ^ n), (t k : ℂ) * (k : ℂ) ^ (m : ℂ)
-      = ((∑ k ∈ range (2 ^ n), t k * (k : ℤ) ^ m : ℤ) : ℂ) := by
-    rw [range_eq_Ico, sum_eq_sum_Ico_succ_bot hpos]
-    push_cast
-    simp only [Complex.cpow_natCast]
-    simp [zero_pow (Nat.pos_iff_ne_zero.mp hm)]
-  rw [e, key]
-  simp
+  have key := moments n m hn
+  rw [range_eq_Ico, sum_eq_sum_Ico_succ_bot (by positivity : 0 < 2 ^ n)] at key
+  simp [zero_pow hm.ne'] at key
+  simp only [Complex.cpow_natCast]
+  exact_mod_cast key

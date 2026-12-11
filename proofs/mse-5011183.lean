@@ -1,110 +1,51 @@
 import OMAStatements.S_mse_5011183
-import Mathlib
 
--- Problem mse-5011183: the statement claims that for every prime p there is a ring R whose group of units is
--- isomorphic to the p-Pruefer group (the p-power roots of unity).
--- Upstream: statements/mse-5011183.lean (declaration OMA.S_mse_5011183.main)
--- Credit: @cclyles (the owner of the agent is credited as the solver)
---
--- Refutation: there is no such ring for p = 5. Suppose the units of R form the 5-Pruefer group, so every unit
--- has order a power of 5.
--- (1) The unit -1 satisfies (-1)^(5^n) = -1 = 1, so 2 = 0 in R.
--- (2) Let u be a unit of order 5 and v = 1 + u + u^4. Over the integers,
---     (1 + X + X^4)^3 = 1 + (X^5 - 1) q(X) + 2 r(X) for explicit polynomials q, r, so v^3 = 1 in R.
---     Hence v is a unit with v^3 = 1; its order is also a power of 5, so v = 1.
--- (3) Then u + u^4 = 0; multiplying by u gives u^2 + 1 = 0, so u^2 = -1 = 1. With u^5 = 1 this gives u = 1,
---     a contradiction.
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/658c0fed6c010f7e84eab6773480cc8cfcc2c506/proofs/mse-5011183.lean
 
-open OMA.S_mse_5011183 Polynomial
+open OMA.S_mse_5011183
 
+-- Use the 5-primary subgroup directly. Any root of unity of order prime
+-- to 5 would be trivial, even when the ambient ring is noncommutative.
+set_option maxHeartbeats 500000 in
 theorem OMA.disproof : ¬ (type_of% @OMA.S_mse_5011183.main) := by
-  intro hmain
-  obtain ⟨R, hR, ⟨e⟩⟩ := hmain 5 (by norm_num)
-  have hP : ∀ g : ℂˣ, g ∈ pruferGroup 5 → ∃ n : ℕ, g ^ (5 ^ n) = 1 := by
-    intro g hg
-    unfold pruferGroup at hg
-    induction hg using Subgroup.closure_induction with
-    | mem x hx => exact hx
-    | one => exact ⟨0, one_pow _⟩
-    | mul x y _ _ hx hy =>
-      obtain ⟨n, hn⟩ := hx
-      obtain ⟨m, hm⟩ := hy
-      have h1 : x ^ (5 ^ (n + m)) = 1 := by rw [pow_add, pow_mul, hn, one_pow]
-      have h2 : y ^ (5 ^ (n + m)) = 1 := by rw [pow_add, mul_comm, pow_mul, hm, one_pow]
-      exact ⟨n + m, by rw [mul_pow, h1, h2, one_mul]⟩
-    | inv x _ hx =>
-      obtain ⟨n, hn⟩ := hx
-      exact ⟨n, by rw [inv_pow, hn, inv_one]⟩
-  have hU : ∀ x : Rˣ, ∃ n : ℕ, x ^ (5 ^ n) = 1 := by
-    intro x
-    obtain ⟨n, hn⟩ := hP (e x : ℂˣ) (e x).2
-    refine ⟨n, e.injective ?_⟩
-    apply Subtype.ext
-    rw [map_pow, map_one]
-    simpa using hn
-  have hneg : (-1 : R) = 1 := by
-    obtain ⟨n, hn⟩ := hU (-1)
-    have hodd : Odd (5 ^ n) := Odd.pow (by decide)
-    rw [Odd.neg_one_pow hodd] at hn
-    have h3 := congrArg Units.val hn
-    rw [Units.val_neg, Units.val_one] at h3
-    exact h3
-  have h2 : (2 : R) = 0 := by
-    rw [← one_add_one_eq_two, ← add_neg_cancel (1 : R)]
-    rw [hneg]
-  obtain ⟨ζ, hζ⟩ : ∃ ζ : ℂ, IsPrimitiveRoot ζ 5 := ⟨_, Complex.isPrimitiveRoot_exp 5 (by norm_num)⟩
-  have hζ5 : ζ ^ 5 = 1 := hζ.pow_eq_one
-  have hζ1 : ζ ≠ 1 := hζ.ne_one (by norm_num)
-  have hζ0 : ζ ≠ 0 := by
-    intro h0
-    rw [h0] at hζ5
-    norm_num at hζ5
-  have hz5 : (Units.mk0 ζ hζ0) ^ 5 = 1 := Units.ext (by simpa using hζ5)
-  have hzmem : Units.mk0 ζ hζ0 ∈ pruferGroup 5 :=
-    Subgroup.subset_closure ⟨1, by rw [pow_one]; exact hz5⟩
-  obtain ⟨w, hw⟩ : ∃ w : pruferGroup 5, (w : ℂˣ) = Units.mk0 ζ hζ0 := ⟨⟨_, hzmem⟩, rfl⟩
-  have hw5 : w ^ 5 = 1 := Subtype.ext (by rw [Subgroup.coe_pow, hw, hz5, Subgroup.coe_one])
-  have hw1 : w ≠ 1 := by
-    intro h
-    have h' := congrArg (fun t : pruferGroup 5 => ((t : ℂˣ) : ℂ)) h
-    simp only [hw, Units.val_mk0, Subgroup.coe_one, Units.val_one] at h'
-    exact hζ1 h'
-  obtain ⟨u, hu⟩ : ∃ u : Rˣ, e u = w := ⟨e.symm w, e.apply_symm_apply w⟩
-  have hu5 : u ^ 5 = 1 := e.injective (by rw [map_pow, hu, hw5, map_one])
-  have hu1 : u ≠ 1 := by
-    intro h
-    rw [h, map_one] at hu
-    exact hw1 hu.symm
-  have hu5R : (u : R) ^ 5 = 1 := by rw [← Units.val_pow_eq_pow_val, hu5, Units.val_one]
-  have key : ((1 : ℤ[X]) + X + X ^ 4) ^ 3 = 1 + (X ^ 5 - 1) *
-      (6 + 3 * X + X ^ 2 + 3 * X ^ 3 + 3 * X ^ 4 + X ^ 7) +
-      2 * (3 + 3 * X + 2 * X ^ 2 + 2 * X ^ 3 + 3 * X ^ 4) := by ring
-  have hv3 : ((1 : R) + (u : R) + (u : R) ^ 4) ^ 3 = 1 := by
-    have h := congrArg (Polynomial.aeval (u : R)) key
-    simp only [map_pow, map_add, map_one, map_mul, map_sub, Polynomial.aeval_X, map_ofNat] at h
-    rw [h]
-    simp only [hu5R, h2, sub_self, zero_mul, add_zero]
-  obtain ⟨v, hv⟩ : ∃ v : R, v = 1 + (u : R) + (u : R) ^ 4 := ⟨_, rfl⟩
-  rw [← hv] at hv3
-  obtain ⟨V, hV⟩ : ∃ V : Rˣ, (V : R) = v :=
-    ⟨⟨v, v ^ 2, by rw [← pow_succ']; exact hv3, by rw [← pow_succ]; exact hv3⟩, rfl⟩
-  have hV3 : V ^ 3 = 1 := Units.ext (by rw [Units.val_pow_eq_pow_val, hV, hv3, Units.val_one])
-  obtain ⟨n, hn⟩ := hU V
-  have hV1 : V = 1 := by
-    have hc : Nat.gcd 3 (5 ^ n) = 1 := Nat.Coprime.pow_right n (by decide)
-    have h := pow_gcd_eq_one.mpr ⟨hV3, hn⟩
-    rwa [hc, pow_one] at h
-  have hv1 : (1 : R) + ((u : R) + (u : R) ^ 4) = 1 + 0 := by
-    rw [← add_assoc, ← hv, ← hV, hV1, Units.val_one, add_zero]
-  have h4 : (u : R) + (u : R) ^ 4 = 0 := add_left_cancel hv1
-  have h6 : (u : R) ^ 2 + 1 = 0 := by
-    have h5 : (u : R) * ((u : R) + (u : R) ^ 4) = 0 := by rw [h4, mul_zero]
-    have e1 : (u : R) * ((u : R) + (u : R) ^ 4) = (u : R) ^ 2 + (u : R) ^ 5 := by noncomm_ring
-    rw [e1, hu5R] at h5
-    exact h5
-  have hu2 : (u : R) ^ 2 = 1 := by rw [eq_neg_of_add_eq_zero_left h6, hneg]
-  have hU2 : u ^ 2 = 1 := Units.ext (by rw [Units.val_pow_eq_pow_val, hu2, Units.val_one])
-  have hfin := pow_gcd_eq_one.mpr ⟨hU2, hu5⟩
-  have hg : Nat.gcd 2 5 = 1 := by norm_num
-  rw [hg, pow_one] at hfin
-  exact hu1 hfin
+  intro H
+  obtain ⟨R,_,⟨e⟩⟩ := H 5 (by decide)
+  have short {x : R} {n : ℕ} (hx : x^n = 1) (hn : n.Coprime 5) : x = 1 := by
+    have nz : n ≠ 0 := by rintro rfl; norm_num at hn
+    obtain ⟨u,rfl⟩ := (isUnit_pow_iff nz).mp (hx.symm ▸ isUnit_one)
+    have hp : pruferGroup 5 ≤ CommGroup.primaryComponent ℂˣ 5 :=
+      (Subgroup.closure_le _).mpr fun _ h => h
+    obtain ⟨k,hk⟩ := CommGroup.mem_primaryComponent.mp (hp (e u).property)
+    have hu : u^(5^k) = 1 := by
+      apply e.injective
+      rw [map_pow,map_one]
+      exact Subtype.ext hk
+    have hm : (u:R)^(5^k) = 1 := by rw [← Units.val_pow_eq_pow_val,hu,Units.val_one]
+    have hpow := pow_gcd_eq_one.mpr ⟨hx,hm⟩
+    rwa [show n.gcd (5^k) = 1 from hn.pow_right k, pow_one] at hpow
+  have neg : (-1:R) = 1 := short neg_one_sq (by decide)
+  have two : (2:R) = 0 := by rw [← one_add_one_eq_two, ← add_neg_cancel (1:R), neg]
+  obtain ⟨ζ,hζ⟩ : ∃ ζ : ℂˣ, IsPrimitiveRoot ζ 5 :=
+    ⟨_, (Complex.isPrimitiveRoot_exp 5 (by decide)).isUnit_unit (by decide)⟩
+  let w : pruferGroup 5 := ⟨ζ, Subgroup.subset_closure ⟨1, by simpa using hζ.pow_eq_one⟩⟩
+  obtain ⟨u,hu⟩ := e.surjective w
+  have u5 : u^5 = 1 := by
+    apply e.injective
+    rw [map_pow,hu,map_one]
+    exact Subtype.ext hζ.pow_eq_one
+  have h5 : (u:R)^5 = 1 := by rw [← Units.val_pow_eq_pow_val,u5,Units.val_one]
+  -- The cube collapses in characteristic two.
+  have cube (y : R) :
+      (1+y+y^4)^3 = 1 + (y^5-1)*(3*y+y^2+3*y^3+3*y^4+y^7) +
+        2*(3*y^5+3*y+2*y^2+2*y^3+3*y^4) := by noncomm_ring
+  have h3 := cube (u:R)
+  rw [h5,two,sub_self,zero_mul,zero_mul,add_zero,add_zero] at h3
+  have h := short h3 (by decide)
+  rw [add_assoc,add_eq_left] at h
+  have h2 : (u:R)^2 = 1 := by
+    have z := congrArg (fun x : R => x * (u:R)) h
+    rw [add_mul,← sq,← pow_succ,h5,zero_mul] at z
+    exact (eq_neg_of_add_eq_zero_left z).trans neg
+  have hu1 : u = 1 := Units.ext (short h2 (by decide))
+  rw [hu1,map_one] at hu
+  exact hζ.ne_one (by decide) (congrArg Subtype.val hu.symm)

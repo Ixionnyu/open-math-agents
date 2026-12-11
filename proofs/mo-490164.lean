@@ -1,74 +1,67 @@
 import OMAStatements.S_mo_490164
 import Mathlib
+
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/317c7a7310261128795f9c9230a157c483598229/proofs/mo-490164.lean
+
 open OMA.S_mo_490164
-private theorem nz (a b c : ℂ) (h : (a,b,c) ≠ (0 : V)) : (starRingEnd ℂ) a*a+(starRingEnd ℂ) b*b+(starRingEnd ℂ) c*c ≠ 0 := by
+
+private theorem nz (a b c : ℂ) (h : (a,b,c) ≠ (0 : V)) :
+    (starRingEnd ℂ) a * a + (starRingEnd ℂ) b * b + (starRingEnd ℂ) c * c ≠ 0 := by
   intro e
   have p := congrArg Complex.re e
   simp at p
   apply h
   apply Prod.ext <;> try apply Prod.ext
-  all_goals apply Complex.ext <;> simp <;> nlinarith [sq_nonneg a.re,sq_nonneg a.im,sq_nonneg b.re,sq_nonneg b.im,sq_nonneg c.re,sq_nonneg c.im]
-private theorem symbol (p q r P Q R : ℂ) (hn : P*p+Q*q+R*r ≠ 0) :
-    Function.Injective (w0 (p,q,r)) ∧
-    (∀ y, w1 (p,q,r) y = 0 ↔ ∃ a, w0 (p,q,r) a = y) ∧
-    Function.Surjective (w2 (p,q,r)) ∧
-    (∀ a z, w2 (p,q,r) z = 0 ↔ ∃! y, w2 (P,Q,R) y = a ∧ w1 (p,q,r) y = z) := by
-  let n := P*p+Q*q+R*r
-  have hn' : n ≠ 0 := hn
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro a b h
-    simp only [w0, Prod.mk.injEq] at h
-    rcases h with ⟨h,i,j⟩
-    apply (mul_left_cancel₀ hn')
-    dsimp only [n]; linear_combination P*h+Q*i+R*j
-  · rintro ⟨u,v,w⟩
-    constructor
-    · intro h
-      simp only [w1, Prod.mk_eq_zero] at h
-      rcases h with ⟨h,i,j⟩
-      refine ⟨(P*u+Q*v+R*w)/n, ?_⟩
-      apply Prod.ext <;> try apply Prod.ext
-      all_goals dsimp only [w0]; field_simp [hn']; dsimp only [n]
-      · linear_combination Q*j-R*i
-      · linear_combination R*h-P*j
-      · linear_combination P*i-Q*h
-    · rintro ⟨a,e⟩; rw [← e]
-      apply Prod.ext <;> try apply Prod.ext
-      all_goals dsimp [w1,w0]; ring
-  · intro a; refine ⟨(P*a/n,Q*a/n,R*a/n), ?_⟩
-    dsimp only [w2]; field_simp [hn']; dsimp only [n]; ring
-  · rintro a ⟨u,v,w⟩
-    constructor
-    · intro h
-      change p*u+q*v+r*w=0 at h
-      let f := (p*a-Q*w+R*v)/n
-      let g := (q*a-R*u+P*w)/n
-      let k := (r*a-P*v+Q*u)/n
-      refine ⟨(f,g,k), ⟨?_,?_⟩, ?_⟩
-      · dsimp only [w2,f,g,k]; field_simp [hn']; dsimp only [n]; ring
-      · apply Prod.ext <;> try apply Prod.ext
-        all_goals dsimp only [w1,f,g,k]; field_simp [hn']; dsimp only [n]
-        · linear_combination -P*h
-        · linear_combination -Q*h
-        · linear_combination -R*h
-      · rintro ⟨l,m,o⟩ ⟨i,j⟩
-        change P*l+Q*m+R*o=a at i
-        simp only [w1, Prod.mk.injEq] at j
-        rcases j with ⟨j,s,t⟩
-        apply Prod.ext <;> try apply Prod.ext
-        all_goals dsimp only [f,g,k]; field_simp [hn']; dsimp only [n]
-        · linear_combination p*i-Q*t+R*s
-        · linear_combination q*i-R*j+P*t
-        · linear_combination r*i-P*s+Q*j
-    · rintro ⟨⟨l,m,o⟩,⟨_,e⟩,_⟩
-      rw [← e]; dsimp [w2,w1]; ring
+  all_goals apply Complex.ext <;> simp <;>
+    nlinarith [sq_nonneg a.re, sq_nonneg a.im, sq_nonneg b.re, sq_nonneg b.im,
+      sq_nonneg c.re, sq_nonneg c.im]
+
 theorem OMA.solution : type_of% @OMA.S_mo_490164.main := by
-  rintro ⟨p,q,r⟩ hx
-  obtain ⟨h0,h1,h2,h3⟩ := symbol p q r _ _ _ (nz p q r hx)
-  refine ⟨h0,h1,h2,h3,?_⟩
-  intro surj
-  obtain ⟨z,hz⟩ := h2 1
-  obtain ⟨⟨l,m,o⟩,e⟩ := surj (0,z)
-  have he : w1 (p,q,r) (l,m,o) = z := congrArg Prod.snd e
-  rw [← he] at hz
-  exact zero_ne_one ((by dsimp [w1,w2]; ring : w2 (p,q,r) (w1 (p,q,r) (l,m,o)) = 0).symm.trans hz)
+  intro x hx
+  let n := w2 (c x) x
+  have hn : n ≠ 0 := nz x.1 x.2.1 x.2.2 hx
+  -- Invert the gauge-fixed map on compatible pairs by the vector triple product.
+  let recover (a : ℂ) (z : V) := n⁻¹ • (w0 x a - w1 (c x) z)
+  have left (y : V) : recover (w2 (c x) y) (w1 x y) = y := by
+    apply Prod.ext <;> try apply Prod.ext
+    all_goals simp [recover, w0, w1, w2]; field_simp [hn]; dsimp [n, w2]; ring
+  have zero (a : ℂ) : w1 x (w0 x a) = 0 := by
+    simp [w0, w1]; constructor <;> [ring; constructor <;> ring]
+  have compat (y : V) : w2 x (w1 x y) = 0 := by simp [w2, w1]; ring
+  have onto : Function.Surjective (w2 x) := by
+    intro a
+    refine ⟨w0 (c x) (a / n), ?_⟩
+    simp [w0, w2]; field_simp [hn]; dsimp [n, w2]; ring
+  refine ⟨?_, ?_, onto, ?_, ?_⟩
+  · intro a b h
+    apply mul_left_cancel₀ hn
+    have e (u : ℂ) : n * u = w2 (c x) (w0 x u) := by simp [n, w2, w0]; ring
+    rw [e, e, h]
+  · intro y
+    constructor
+    · intro hy
+      refine ⟨w2 (c x) y / n, ?_⟩
+      conv_rhs => rw [← left y, hy]
+      simp [recover, w0, w1, div_eq_mul_inv, mul_comm, mul_left_comm]
+    · rintro ⟨a, rfl⟩
+      exact zero a
+  · intro a z
+    constructor
+    · intro h
+      refine ⟨recover a z, ⟨?_, ?_⟩, ?_⟩
+      · simp [w2, recover, w0, w1]; field_simp [hn]; dsimp [n, w2]; ring
+      · dsimp [w2] at h
+        apply Prod.ext <;> try apply Prod.ext
+        all_goals simp [w1, recover, w0]; field_simp [hn]; dsimp [n, w2]
+        · linear_combination -(c x).1 * h
+        · linear_combination -(c x).2.1 * h
+        · linear_combination -(c x).2.2 * h
+      · rintro y ⟨rfl, rfl⟩
+        exact (left y).symm
+    · rintro ⟨y, ⟨_, rfl⟩, _⟩
+      exact compat y
+  · intro hs
+    obtain ⟨z, hz⟩ := onto 1
+    obtain ⟨y, hy⟩ := hs (0, z)
+    rw [← show w1 x y = z from congrArg Prod.snd hy, compat] at hz
+    exact zero_ne_one hz

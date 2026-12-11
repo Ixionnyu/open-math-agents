@@ -1,26 +1,25 @@
 import OMAStatements.S_mo_206157
 
--- p is odd and prime to 3, so 3 divides (p ^ 2 - 1) / 2 ^ k whenever that division is exact.
--- The only other cases are k = 4 with p = 8 t + 3 or p = 8 t + 5, where the quotient is
--- t (4 t + 3) or (4 t + 1) (t + 1).
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/6a74eeee20b71ca60c938426c75a903662d952b0/proofs/mo-206157.lean
+
+-- Ordinary quotients have a factor three. At the fourth division only
+-- residues 3 and 5 modulo eight remain, and the quotient factors.
 theorem OMA.solution : type_of% @OMA.S_mo_206157.main := by
-  intro p hp h13 k hk1 hk4
-  have h2 := hp.eq_one_or_self_of_dvd 2
-  have h3 := hp.eq_one_or_self_of_dvd 3
-  have hm : p ^ 2 % 3 = 1 := by
-    rcases (by omega : p % 3 = 1 ∨ p % 3 = 2) with h | h <;> rw [Nat.pow_mod, h]
-  have hs := Nat.pow_le_pow_left h13 2
-  have key : ∀ N, 3 ∣ N → 3 < N → ¬ N.Prime := fun N h h' => Nat.not_prime_of_dvd_of_lt h (by norm_num) h'
-  obtain ⟨t, rfl | rfl | rfl | rfl⟩ :
-      ∃ t, p = 8 * t + 1 ∨ p = 8 * t + 3 ∨ p = 8 * t + 5 ∨ p = 8 * t + 7 := ⟨p / 8, by omega⟩
-  all_goals
-    have := (by ring : (8 * t + 1) ^ 2 = 16 * (t * (4 * t + 1)) + 1)
-    have := (by ring : (8 * t + 3) ^ 2 = 16 * (t * (4 * t + 3)) + 9)
-    have := (by ring : (8 * t + 5) ^ 2 = 16 * ((4 * t + 1) * (t + 1)) + 9)
-    have := (by ring : (8 * t + 7) ^ 2 = 16 * ((4 * t + 3) * (t + 1)) + 1)
-    interval_cases k <;> first
-      | exact key _ (by omega) (by omega)
-      | rw [show ((8 * t + 3) ^ 2 - 1) / 2 ^ 4 = t * (4 * t + 3) by omega]
-        exact Nat.not_prime_mul (by omega) (by omega)
-      | rw [show ((8 * t + 5) ^ 2 - 1) / 2 ^ 4 = (4 * t + 1) * (t + 1) by omega]
-        exact Nat.not_prime_mul (by omega) (by omega)
+  intro p h a k l u q
+  have := h.eq_one_or_self_of_dvd 2
+  have := h.eq_one_or_self_of_dvd 3
+  have := q.eq_one_or_self_of_dvd 3
+  have := Nat.pow_le_pow_left a 2
+  have : p^2%48=1 ∨ p^2%48=25 ∧ (p%8=3 ∨ p%8=5) := by
+    have := Nat.mod_lt p (by decide : 0<48)
+    rw [Nat.pow_mod]
+    interval_cases r : p%48 <;> norm_num [r] <;> omega
+  have : k=4 ∧ (p%8=3 ∨ p%8=5) := by interval_cases k <;> omega
+  obtain ⟨x,y,hx,hy,e⟩ : ∃ x y, x≠1 ∧ y≠1 ∧ p^2=16*(x*y)+9 := by
+    obtain ⟨t,rfl|rfl⟩ : ∃ t,p=8*t+3 ∨ p=8*t+5 := ⟨p/8,by omega⟩
+    · exact ⟨t,4*t+3,by omega,by omega,by ring⟩
+    · exact ⟨4*t+1,t+1,by omega,by omega,by ring⟩
+  obtain ⟨rfl,_⟩ := this
+  apply Nat.not_prime_mul hx hy
+  convert q using 1
+  omega

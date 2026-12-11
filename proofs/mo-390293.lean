@@ -1,95 +1,61 @@
 import OMAStatements.S_mo_390293
 import Mathlib
 
-namespace OMA.P390293
+-- Earlier proof: https://github.com/lefttosolve2/open-math-agents/blob/317c7a7310261128795f9c9230a157c483598229/proofs/mo-390293.lean
 
-open OMA.S_mo_390293 Filter Topology Matrix
+namespace OMA.P390293
+open OMA.S_mo_390293 Matrix
 
 abbrev Mat := Matrix (Fin 2) (Fin 2) ℝ
 
-noncomputable def L1 (e : ℝ) : Mat := !![e, 0; 3 / 5, 4 / 5]
-noncomputable def L0 (e : ℝ) : Mat := !![e, 0; 0, 1]
-noncomputable def S : Mat := !![0, 3 / 5; 3 / 5, 0]
-noncomputable def DL : Mat := !![0, 0; 3 / 5, -1 / 5]
+noncomputable def L (e c : ℝ) : Mat := !![e, 0; c, 1]
+noncomputable def D : Mat := !![0, 0; 2, 0]
+noncomputable def S : Mat := !![0, 2; 2, 0]
 
-theorem dL (e : ℝ) : L1 e - L0 e = DL := by
-  ext i j; fin_cases i <;> fin_cases j <;> simp [L1, L0, DL] <;> norm_num
-
-theorem dA (e : ℝ) : L1 e * (L1 e).transpose - L0 e * (L0 e).transpose = e • S := by
-  ext i j; fin_cases i <;> fin_cases j <;>
-    simp [L1, L0, S, Fin.sum_univ_two, Matrix.vecMul, dotProduct] <;> ring
-
-theorem entries1 (e : ℝ) (he0 : 0 < e) (he : e ≤ 1) (i j : Fin 2) :
-    (L1 e * (L1 e).transpose) i j ≤ 1 := by
-  fin_cases i <;> fin_cases j <;> simp [L1, Matrix.mul_apply, Fin.sum_univ_two] <;> nlinarith
-
-theorem entries0 (e : ℝ) (he0 : 0 < e) (he : e ≤ 1) (i j : Fin 2) :
-    (L0 e * (L0 e).transpose) i j ≤ 1 := by
-  fin_cases i <;> fin_cases j <;> simp [L0, Matrix.mul_apply, Fin.sum_univ_two] <;> nlinarith
-
-theorem posdef_of (L : Mat) (h : L.det ≠ 0) : (L * L.transpose).PosDef := by
-  have hinj : Function.Injective L.vecMul :=
-    vecMul_injective_iff_isUnit.mpr ((isUnit_iff_isUnit_det L).mpr (isUnit_iff_ne_zero.mpr h))
-  have := PosDef.mul_conjTranspose_self L hinj
-  rwa [conjTranspose_eq_transpose_of_trivial] at this
-
-theorem chol1 (e : ℝ) (he0 : 0 < e) : IsCholFactor (L1 e) (L1 e * (L1 e).transpose) := by
-  refine ⟨?_, ?_, rfl⟩
-  · intro i j hij; fin_cases i <;> fin_cases j <;> simp [L1] at hij ⊢
-  · intro i; fin_cases i <;> simp [L1, he0]
-
-theorem chol0 (e : ℝ) (he0 : 0 < e) : IsCholFactor (L0 e) (L0 e * (L0 e).transpose) := by
-  refine ⟨?_, ?_, rfl⟩
-  · intro i j hij; fin_cases i <;> fin_cases j <;> simp [L0] at hij ⊢
-  · intro i; fin_cases i <;> simp [L0, he0]
+theorem valid (e c : ℝ) (he : 0 < e) (h : e ≤ 1) (hc : c ^ 2 = 1) :
+    (L e c * (L e c).transpose).PosDef ∧
+    (∀ i j, (L e c * (L e c).transpose) i j ≤ 2) ∧
+    IsCholFactor (L e c) (L e c * (L e c).transpose) := by
+  refine ⟨?_, ?_, ?_, ?_, rfl⟩
+  · have hinj : Function.Injective (L e c).vecMul :=
+      vecMul_injective_iff_isUnit.mpr ((isUnit_iff_isUnit_det _).mpr
+        (isUnit_iff_ne_zero.mpr (by simp [L, Matrix.det_fin_two_of, he.ne'])))
+    simpa [conjTranspose_eq_transpose_of_trivial] using PosDef.mul_conjTranspose_self (L e c) hinj
+  · intro i j
+    fin_cases i <;> fin_cases j <;> simp [L, Matrix.mul_apply, Fin.sum_univ_two] <;>
+      nlinarith [sq_nonneg (e - c)]
+  · intro i j hij
+    fin_cases i <;> fin_cases j <;> simp [L] at hij ⊢
+  · intro i
+    fin_cases i <;> simp [L, he]
 
 theorem specNorm_pos (X : Mat) (hX : X ≠ 0) : 0 < specNorm X := by
-  unfold specNorm
-  refine norm_pos_iff.mpr ?_
-  intro h
-  exact hX ((EmbeddingLike.map_eq_zero_iff).mp h)
-
-theorem specNorm_smul (e : ℝ) (X : Mat) : specNorm (e • X) = |e| * specNorm X := by
-  simp [specNorm, norm_smul]
-
-theorem DL_ne : DL ≠ 0 := by
-  intro h
-  have := congrFun (congrFun h 1) 0
-  simp [DL] at this
-
-theorem S_ne : S ≠ 0 := by
-  intro h
-  have := congrFun (congrFun h 0) 1
-  simp [S] at this
+  exact norm_pos_iff.mpr (fun h => hX ((EmbeddingLike.map_eq_zero_iff).mp h))
 
 end OMA.P390293
 
-/-- n = 2, C = 1: A = L1 L1^T and B = L0 L0^T with L1 = [[e,0],[3/5,4/5]], L0 = [[e,0],[0,1]]
-(c = 3/5 versus c = 0); ‖A - B‖ = e ‖S‖ → 0 while L1 - L0 is a fixed nonzero matrix. -/
+-- The two signs give a constant difference D in the factors,
+-- while their Gram matrices differ by e • S, which tends to zero.
+open OMA.P390293 OMA.S_mo_390293 Filter Topology in
 theorem OMA.disproof : ¬ (type_of% @OMA.S_mo_390293.main) := by
-  open OMA.P390293 OMA.S_mo_390293 in
   intro h
-  obtain ⟨ω, -, -, hω, hineq⟩ := h 2 1 one_pos
-  have hD := specNorm_pos DL DL_ne
-  have hK := specNorm_pos S S_ne
-  obtain ⟨δ, hδ, hδω⟩ := Metric.tendsto_nhdsWithin_nhds.mp hω _ hD
-  set e : ℝ := min (1 / 2) (δ / (2 * specNorm S)) with he_def
-  have he0 : 0 < e := lt_min (by norm_num) (div_pos hδ (by positivity))
-  have he1 : e ≤ 1 := (min_le_left _ _).trans (by norm_num)
-  have he2 : e * specNorm S < δ := by
-    have : e ≤ δ / (2 * specNorm S) := min_le_right _ _
-    calc e * specNorm S ≤ δ / (2 * specNorm S) * specNorm S := by gcongr
-      _ = δ / 2 := by field_simp
-      _ < δ := by linarith
-  have det1 : (L1 e).det ≠ 0 := by
-    rw [L1, Matrix.det_fin_two_of]; intro h0; nlinarith
-  have det0 : (L0 e).det ≠ 0 := by
-    rw [L0, Matrix.det_fin_two_of]; intro h0; nlinarith
-  have key := hineq _ _ _ _ (posdef_of _ det1) (posdef_of _ det0) (entries1 e he0 he1)
-    (entries0 e he0 he1) (chol1 e he0) (chol0 e he0)
-  rw [dL, dA, specNorm_smul, abs_of_pos he0] at key
-  have hpos : 0 < e * specNorm S := mul_pos he0 hK
-  have := hδω (Set.mem_Ioi.mpr hpos) (by rw [Real.dist_eq, sub_zero, abs_of_pos hpos]; exact he2)
-  rw [Real.dist_eq, sub_zero] at this
-  have := lt_of_le_of_lt (le_abs_self _) this
-  linarith
+  obtain ⟨ω, -, -, hω, hineq⟩ := h 2 2 (by norm_num)
+  have hD := specNorm_pos D (by intro h; simpa [D] using congrFun (congrFun h 1) 0)
+  have hS := specNorm_pos S (by intro h; simpa [S] using congrFun (congrFun h 0) 1)
+  have ht : Tendsto (fun e : ℝ => e * specNorm S) (𝓝[>] 0) (𝓝[>] 0) := by
+    refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
+    · simpa using ((continuous_id.continuousWithinAt
+        (s := Set.Ioi (0 : ℝ)) (x := 0)).tendsto.mul_const (specNorm S))
+    · filter_upwards [self_mem_nhdsWithin] with e he using mul_pos he hS
+  apply hD.not_ge
+  apply ge_of_tendsto (hω.comp ht)
+  filter_upwards [self_mem_nhdsWithin, mem_nhdsWithin_of_mem_nhds (gt_mem_nhds zero_lt_one)]
+    with e (he : 0 < e) (he' : e < 1)
+  obtain ⟨hp, bp, cp⟩ := valid e 1 he he'.le (by norm_num)
+  obtain ⟨hm, bm, cm⟩ := valid e (-1) he he'.le (by norm_num)
+  have dL : L e 1 - L e (-1) = D := by
+    ext i j; fin_cases i <;> fin_cases j <;> norm_num [L, D]
+  have dA : L e 1 * (L e 1).transpose - L e (-1) * (L e (-1)).transpose = e • S := by
+    ext i j; fin_cases i <;> fin_cases j <;>
+      simp [L, S, Matrix.vecMul, dotProduct, Fin.sum_univ_two] <;> ring
+  simpa [dL, dA, specNorm, norm_smul, abs_of_pos he] using hineq _ _ _ _ hp hm bp bm cp cm

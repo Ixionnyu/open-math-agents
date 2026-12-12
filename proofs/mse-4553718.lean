@@ -1,117 +1,72 @@
 import OMAStatements.S_mse_4553718
 
-/-!
-Formal proof of the known color-restoration theorem for a perfect out-shuffle.
-The modular model appears in Qiaochu Yuan's answer to MathSE question 4553718.
-The half-interval argument is due to Angina Seng (17 July 2020):
-https://math.stackexchange.com/a/3759624 (CC BY-SA 4.0).
--/
+-- Earlier proof by @ivillar, PR #24460, using the modular model in Qiaochu
+-- Yuan's answer. Original result by Angina Seng, https://math.stackexchange.com/a/3759624.
+-- https://github.com/lefttosolve2/open-math-agents/blob/db58017638aed85dbb8fb400aa88fb85b8a3220d/proofs/mse-4553718.lean
+open OMA.S_mse_4553718
 
-namespace OMA.S_mse_4553718
+-- A color-preserving power fixes each position: shuffling both cards doubles
+-- their displacement, which is impossible at a nonzero maximum.
+private theorem rigidity {n k : ℕ} (hn : 0 < n) (h : colorsReturn n k)
+    (j : ℕ) (hj : j < 2*n) : (outShuffle n)^[k] j = j := by
+  let f := (outShuffle n)^[k]
+  let d (i : ℕ) := Nat.dist (f i) i
+  obtain ⟨i,hi,hm⟩ := Finset.exists_max_image (Finset.range (2*n)) d
+    ⟨j,Finset.mem_range.mpr hj⟩
+  have hc : f i < n ↔ i < n := h i (Finset.mem_range.mp hi)
+  have he : f (outShuffle n i) = outShuffle n (f i) :=
+    (Function.iterate_succ_apply _ _ _).symm.trans (Function.iterate_succ_apply' _ _ _)
+  have hu := hm (outShuffle n i) (Finset.mem_range.mpr (by
+    have := Finset.mem_range.mp hi
+    unfold outShuffle
+    split <;> omega))
+  have hv := hm j (Finset.mem_range.mpr hj)
+  unfold d Nat.dist at hu hv
+  rw [he] at hu
+  change f j = j
+  unfold outShuffle at hu
+  split_ifs at hu <;> omega
 
-lemma shuffle_last_fixed {n : ℕ} (hn : 0 < n) :
-    outShuffle n (2 * n - 1) = 2 * n - 1 := by
-  unfold outShuffle
-  rw [if_neg (by omega)]
-  omega
-
-lemma shuffle_mod {n i : ℕ} (hn : 0 < n) (hi : i < 2 * n - 1) :
-    outShuffle n i = (2 * i) % (2 * n - 1) := by
-  unfold outShuffle
-  split_ifs with h
-  · exact (Nat.mod_eq_of_lt (by omega)).symm
-  · have heq : 2 * i = (2 * (i - n) + 1) + (2 * n - 1) := by omega
-    have hb : 2 * (i - n) + 1 < 2 * n - 1 := by omega
-    rw [heq, Nat.add_mod_right, Nat.mod_eq_of_lt hb]
-
-lemma shuffle_iterate_mod {n i : ℕ} (hn : 0 < n)
-    (hi : i < 2 * n - 1) (k : ℕ) :
-    (outShuffle n)^[k] i = (2 ^ k * i) % (2 * n - 1) := by
-  induction k with
-  | zero => simp [Nat.mod_eq_of_lt hi]
-  | succ k ih =>
-    rw [Function.iterate_succ_apply', ih,
-      shuffle_mod hn (Nat.mod_lt _ (by omega))]
-    simp only [Nat.mul_mod_mod, pow_succ]
-    congr 1
-    ring
-
-lemma half_interval_rigidity {n a : ℕ} (hn : 2 ≤ n)
-    (ha : a < 2 * n - 1)
-    (h : ∀ x : ℕ, x < 2 * n - 1 →
-      ((a * x) % (2 * n - 1) < n ↔ x < n)) : a = 1 := by
-  have ha_small : a < n := by
-    simpa [Nat.mod_eq_of_lt ha] using (h 1 (by omega)).mpr (by omega)
-  have ha_pos : 0 < a := by
-    by_contra hzero
-    have ha_zero : a = 0 := by omega
-    have hn_bad := (h n (by omega)).mp (by simp [ha_zero]; omega)
-    omega
-  by_contra hne
-  have ha_two : 1 < a := by omega
-  let x := (n - 1) / a + 1
-  have hx : x < n := by
-    have hdiv := Nat.div_lt_self (show 0 < n - 1 by omega) ha_two
-    dsimp [x]
-    omega
-  have hax_lower : n ≤ a * x := by
-    have hdiv : (n - 1) / a < x := by dsimp [x]; omega
-    have hmul := (Nat.div_lt_iff_lt_mul ha_pos).mp hdiv
-    rw [Nat.mul_comm x a] at hmul
-    omega
-  have hax_upper : a * x < 2 * n - 1 := by
-    have hdiv := Nat.mul_div_le (n - 1) a
-    dsimp [x]
-    rw [Nat.mul_add, Nat.mul_one]
-    omega
-  have hbad := (h x (by omega)).mpr hx
-  rw [Nat.mod_eq_of_lt hax_upper] at hbad
-  omega
-
-lemma colorsReturn_iff_pow_eq_one {n k : ℕ} (hn : 0 < n) :
-    colorsReturn n k ↔ (2 : ZMod (2 * n - 1)) ^ k = 1 := by
-  have hm : 0 < 2 * n - 1 := by omega
-  constructor
-  · intro hreturn
-    by_cases hone : n = 1
-    · subst n
-      change (2 : ZMod 1) ^ k = 1
-      exact Subsingleton.elim _ _
-    · have hn_two : 2 ≤ n := by omega
-      have hresidue : 2 ^ k % (2 * n - 1) = 1 := by
-        apply half_interval_rigidity hn_two (Nat.mod_lt _ hm)
-        intro x hx
-        have hxreturn := hreturn x (by omega)
-        rw [shuffle_iterate_mod hn hx k] at hxreturn
-        simpa only [Nat.mod_mul_mod] using hxreturn
-      have hcast : ((2 ^ k : ℕ) : ZMod (2 * n - 1)) = (1 : ℕ) := by
-        apply (ZMod.natCast_eq_natCast_iff' _ _ _).2
-        simpa [Nat.mod_eq_of_lt (show 1 < 2 * n - 1 by omega)] using hresidue
-      simpa only [Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one] using hcast
-  · intro hpow i hi
-    have hmod : 2 ^ k % (2 * n - 1) = 1 % (2 * n - 1) := by
-      apply (ZMod.natCast_eq_natCast_iff' _ _ _).1
-      simpa only [Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one] using hpow
-    by_cases him : i < 2 * n - 1
-    · rw [shuffle_iterate_mod hn him k, Nat.mul_mod, hmod,
-        ← Nat.mul_mod, one_mul, Nat.mod_eq_of_lt him]
-    · have hieq : i = 2 * n - 1 := by omega
-      subst i
-      rw [Function.iterate_fixed (shuffle_last_fixed hn) k]
-
-end OMA.S_mse_4553718
-
-open OMA.S_mse_4553718 in
 theorem OMA.solution : type_of% @OMA.S_mse_4553718.main := by
   intro n hn
-  let : NeZero (2 * n - 1) := ⟨by omega⟩
-  have hodd : Odd (2 * n - 1) := by
-    refine ⟨n - 1, ?_⟩
-    omega
-  have hunit : IsUnit (2 : ZMod (2 * n - 1)) :=
-    (ZMod.isUnit_iff_coprime 2 _).mpr (Nat.coprime_two_left.mpr hodd)
-  refine ⟨⟨hunit.isOfFinOrder.orderOf_pos,
-    (colorsReturn_iff_pow_eq_one hn).mpr (pow_orderOf_eq_one _)⟩, ?_⟩
-  intro k hk
-  exact orderOf_le_of_pow_eq_one hk.1 ((colorsReturn_iff_pow_eq_one hn).mp hk.2)
-
+  let m := 2*n-1
+  have hm : 0 < m := by unfold m; omega
+  let : NeZero m := ⟨hm.ne'⟩
+  have unit : IsUnit (2 : ZMod m) :=
+    (ZMod.isUnit_iff_coprime 2 m).mpr (Nat.coprime_two_left.mpr ⟨n-1, by unfold m; omega⟩)
+  have shuffle (i : ℕ) (hi : i < m) (k : ℕ) :
+      (outShuffle n)^[k] i = 2^k*i % m := by
+    induction k with
+    | zero => simp [Nat.mod_eq_of_lt hi]
+    | succ k ih =>
+      rw [Function.iterate_succ_apply', ih, pow_succ', mul_assoc]
+      conv_rhs => rw [← Nat.mul_mod_mod]
+      generalize h : 2^k*i % m = x
+      have hx := Nat.mod_lt (2^k*i) hm
+      rw [h] at hx
+      unfold outShuffle m at *
+      split
+      · rw [Nat.mod_eq_of_lt (by omega)]
+      · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+  have modEq (k : ℕ) : (2 : ZMod m)^k = 1 ↔ 2^k % m = 1 % m := by
+    simpa using ZMod.natCast_eq_natCast_iff' (2^k) 1 m
+  refine ⟨⟨unit.isOfFinOrder.orderOf_pos,?_⟩,?_⟩
+  · intro i hi
+    by_cases h : i < m
+    · rw [shuffle i h, Nat.mul_mod, (modEq _).mp (pow_orderOf_eq_one _),
+          ← Nat.mul_mod, one_mul, Nat.mod_eq_of_lt h]
+    · have eq : i = m := by unfold m at *; omega
+      have last : outShuffle n i = i := by
+        unfold m at eq
+        unfold outShuffle
+        split <;> omega
+      rw [Function.iterate_fixed last]
+  · rintro k ⟨hk,h⟩
+    apply orderOf_le_of_pow_eq_one hk
+    rw [modEq]
+    by_cases h1 : 1 < m
+    · have e := rigidity hn h 1 (by omega)
+      rwa [shuffle 1 h1,mul_one,← Nat.mod_eq_of_lt h1] at e
+    · rw [show m = 1 by omega]
+      simp only [Nat.mod_one]

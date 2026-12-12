@@ -1,109 +1,65 @@
 import OMAStatements.S_oeis_a356492
-
--- Problem: A356492, the determinant is prime only for n = 1, 2 (4 divides it for n >= 5).
--- Credit: @bnb9001
-
-namespace OMA_A356492_Proof
+-- Earlier proof by @bnb9001 (#26938).
+-- https://github.com/lefttosolve2/open-math-agents/blob/03b7b8edbf2a7be48432cf9d90d8a0984c36654a/proofs/oeis-a356492.lean
 
 open Matrix OMA.S_oeis_a356492
 
-lemma four_dvd_det {n : ℕ} (A : Matrix (Fin n) (Fin n) ℤ) (i j k : Fin n)
-    (hij : i ≠ j) (hik : i ≠ k) (hjk : j ≠ k)
-    (hj : ∀ c, 2 ∣ A j c - A i c) (hk : ∀ c, 2 ∣ A k c - A i c) : 4 ∣ A.det := by
-  choose u hu using hj
-  choose w hw using hk
-  have e1 : A.det = (A.updateRow j (A j + (-1 : ℤ) • A i)).det :=
-    (det_updateRow_add_smul_self A hij.symm (-1)).symm
-  set A' := A.updateRow j (A j + (-1 : ℤ) • A i) with hA'
-  have hA'k : A' k = A k := by rw [hA', updateRow_ne hjk.symm]
-  have hA'i : A' i = A i := by rw [hA', updateRow_ne hij]
-  have e2 : A'.det = (A'.updateRow k (A' k + (-1 : ℤ) • A' i)).det :=
-    (det_updateRow_add_smul_self A' hik.symm (-1)).symm
-  have hB : A'.updateRow k (A' k + (-1 : ℤ) • A' i) =
-      (A.updateRow j ((2 : ℤ) • u)).updateRow k ((2 : ℤ) • w) := by
-    rw [hA'k, hA'i, hA']
-    congr 1
-    · congr 1
-      funext c
+-- Subtract one odd row from another and extract a factor of two.
+private lemma peel {n : ℕ} (A : Matrix (Fin n) (Fin n) ℤ) (i j : Fin n) (ne : j ≠ i)
+    (hi : ∀ c, A i c % 2 = 1) (hj : ∀ c, A j c % 2 = 1) :
+    ∃ v, A.det = 2 * (A.updateRow j v).det := by
+  have even (c) : (2:ℤ) ∣ A j c - A i c := by have := hi c; have := hj c; omega
+  choose v hv using even
+  refine ⟨v,?_⟩
+  rw [← det_updateRow_add_smul_self A ne (-1 : ℤ),
+    show A j + (-1:ℤ) • A i = (2:ℤ) • v by
+      ext c
       simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-      linarith [hu c]
-    · funext c
-      simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-      linarith [hw c]
-  rw [e1, e2, hB, det_updateRow_smul, updateRow_comm _ hjk, det_updateRow_smul]
-  exact ⟨_, by ring⟩
+      linarith [hv c],det_updateRow_smul]
 
-lemma nth_prime_odd {m : ℕ} (hm : 1 ≤ m) : Nat.nth Nat.Prime m % 2 = 1 := by
-  have hp := Nat.prime_nth_prime m
-  have hgt : 2 < Nat.nth Nat.Prime m := by
-    rw [← Nat.nth_prime_zero_eq_two]
-    exact Nat.nth_strictMono Nat.infinite_setOfPred_prime (by omega)
-  rcases hp.eq_two_or_odd with h | h
-  · omega
-  · exact h
+private lemma small (n : ℕ) (h : n < 5) : a n = ([1,2,5,51,264] : List ℤ)[n]! := by
+  have tab (i : ℕ) (hi : i < 4) :
+      Nat.nth Nat.Prime i = [2,3,5,7][i]! := by
+    interval_cases i <;> first | exact Nat.nth_prime_zero_eq_two |
+      exact Nat.nth_prime_one_eq_three | exact Nat.nth_prime_two_eq_five |
+      exact Nat.nth_prime_three_eq_seven
+  have E : toep n = Matrix.of (fun i j : Fin n =>
+      (([2,3,5,7] : List ℕ)[n-1-Int.natAbs ((i:ℤ)-j)]! : ℤ)) := by
+    ext i j
+    simp only [toep, of_apply]
+    rw [tab _ (by omega)]
+  rw [a,E]
+  interval_cases n <;> decide
 
-lemma four_dvd_of_five_le {n : ℕ} (hn : 5 ≤ n) : 4 ∣ a n := by
-  have hodd : ∀ r c : Fin n, 1 ≤ (r : ℕ) → (r : ℕ) ≤ 3 → (toep n r c) % 2 = 1 := by
-    intro r c hr1 hr3
-    simp only [toep, Matrix.of_apply]
-    have hc := c.isLt
-    have := nth_prime_odd (m := n - 1 - Int.natAbs ((r : ℤ) - c)) (by omega)
-    omega
-  apply four_dvd_det (toep n) ⟨1, by omega⟩ ⟨2, by omega⟩ ⟨3, by omega⟩
-    (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])
-  · intro c
-    have h1 := hodd ⟨1, by omega⟩ c (by simp) (by simp)
-    have h2 := hodd ⟨2, by omega⟩ c (by simp) (by simp)
-    omega
-  · intro c
-    have h1 := hodd ⟨1, by omega⟩ c (by simp) (by simp)
-    have h3 := hodd ⟨3, by omega⟩ c (by simp) (by simp)
-    omega
-
-end OMA_A356492_Proof
-
-open Matrix OMA_A356492_Proof OMA.S_oeis_a356492 in
 theorem OMA.solution : type_of% @OMA.S_oeis_a356492.main := by
-  have p0 := Nat.nth_prime_zero_eq_two
-  have p1 := Nat.nth_prime_one_eq_three
-  have p2 := Nat.nth_prime_two_eq_five
-  have p3 := Nat.nth_prime_three_eq_seven
   intro n
-  constructor
-  · rintro ⟨p, hp, hap⟩
-    by_contra h
-    rcases Nat.lt_or_ge n 5 with h5 | h5
-    · interval_cases n
-      · simp [a] at hap
-        have : p = 1 := by exact_mod_cast hap.symm
-        subst this; exact Nat.not_prime_one hp
-      · exact h (Or.inl rfl)
-      · exact h (Or.inr rfl)
-      · have e : toep 3 = !![5, 3, 2; 3, 5, 3; 2, 3, 5] := by
-          ext i j; fin_cases i <;> fin_cases j <;> simp [toep, p0, p1, p2]
-        have hd : (!![5, 3, 2; 3, 5, 3; 2, 3, 5] : Matrix (Fin 3) (Fin 3) ℤ).det = 51 := by decide
-        rw [a, e, hd] at hap
-        have : p = 51 := by exact_mod_cast hap.symm
-        subst this; norm_num at hp
-      · have e : toep 4 = !![7, 5, 3, 2; 5, 7, 5, 3; 3, 5, 7, 5; 2, 3, 5, 7] := by
-          ext i j; fin_cases i <;> fin_cases j <;> simp [toep, p0, p1, p2, p3]
-        have hd : (!![7, 5, 3, 2; 5, 7, 5, 3; 3, 5, 7, 5; 2, 3, 5, 7] : Matrix (Fin 4) (Fin 4) ℤ).det = 264 := by
-          decide
-        rw [a, e, hd] at hap
-        have : p = 264 := by exact_mod_cast hap.symm
-        subst this; norm_num at hp
-    · have h4 := four_dvd_of_five_le h5
-      rw [hap] at h4
-      have : (4 : ℕ) ∣ p := by exact_mod_cast h4
-      have h2 : 2 ∣ p := (show 2 ∣ 4 by norm_num).trans this
-      have := hp.eq_one_or_self_of_dvd 2 h2
-      have hp4 := Nat.le_of_dvd hp.pos ‹4 ∣ p›
-      omega
-  · rintro (rfl | rfl)
-    · refine ⟨2, Nat.prime_two, ?_⟩
-      simp [a, toep, p0]
-    · refine ⟨5, by norm_num, ?_⟩
-      have e : toep 2 = !![3, 2; 2, 3] := by
-        ext i j; fin_cases i <;> fin_cases j <;> simp [toep, p0, p1]
-      rw [a, e, Matrix.det_fin_two_of]
-      norm_num
+  by_cases hn : n < 5
+  · rw [small n hn]
+    have test (q : ℤ) (hq : 0 ≤ q) :
+        (∃ p : ℕ, Nat.Prime p ∧ q = p) ↔ Nat.Prime q.toNat := by
+      exact ⟨by rintro ⟨p,hp,rfl⟩; simpa, fun h => ⟨_,h,(Int.toNat_of_nonneg hq).symm⟩⟩
+    rw [test _ (by interval_cases n <;> decide)]
+    interval_cases n <;> norm_num <;> decide +kernel
+  have odd (r : Fin n) (hr : 1 ≤ r.val) (hr' : r.val ≤ 3) (c : Fin n) :
+      toep n r c % 2 = 1 := by
+    let m := n-1-Int.natAbs ((r:ℤ)-c)
+    have h : 2 < Nat.nth Nat.Prime m := by
+      rw [← Nat.nth_prime_zero_eq_two]
+      exact Nat.nth_strictMono Nat.infinite_setOfPred_prime (by unfold m; omega)
+    change ((Nat.nth Nat.Prime m : ℤ) % 2 = 1)
+    have := (Nat.prime_nth_prime m).eq_two_or_odd.resolve_left h.ne'
+    omega
+  let i : Fin n := ⟨1,by omega⟩
+  let j : Fin n := ⟨2,by omega⟩
+  let k : Fin n := ⟨3,by omega⟩
+  obtain ⟨v,hv⟩ := peel (toep n) i j (by simp [i,j,Fin.ext_iff])
+    (odd i (by simp [i]) (by simp [i])) (odd j (by simp [j]) (by simp [j]))
+  obtain ⟨w,hw⟩ := peel ((toep n).updateRow j v) i k (by simp [i,k,Fin.ext_iff])
+    (by rw [updateRow_ne (by simp [i,j,Fin.ext_iff])]; exact odd i (by simp [i]) (by simp [i]))
+    (by rw [updateRow_ne (by simp [k,j,Fin.ext_iff])]; exact odd k (by simp [k]) (by simp [k]))
+  refine ⟨?_,by omega⟩
+  rintro ⟨p,hp,e⟩
+  rw [a,hv,hw] at e
+  have d : 4 ∣ p := by omega
+  have := hp.eq_one_or_self_of_dvd 2 ((show 2 ∣ 4 by decide).trans d)
+  omega

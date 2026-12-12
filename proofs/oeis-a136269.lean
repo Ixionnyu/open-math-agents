@@ -1,97 +1,59 @@
 import OMAStatements.S_oeis_a136269
 
-/-!
-The correction to the trapezoid estimate is bounded by a telescoping difference
-of inverse squares. A bound of 1/4 on the total correction suffices for the floor.
--/
+-- Earlier proof by @xor2k (#39586).
+-- Later contributions by @usjpin (#56684) and @vavo (#207715).
+-- https://github.com/lefttosolve2/open-math-agents/blob/8df6f28cd623aca72b421b19bb423a7ec48b3e2e/proofs/oeis-a136269.lean
 
-namespace A136269Proof
+open OMA.S_oeis_a136269
 
-noncomputable def c (N : ℕ) : ℝ := (N : ℝ) ^ ((1 : ℝ) / 3)
-
-noncomputable def S (N : ℕ) : ℝ := ∑ i ∈ Finset.Icc (1 : ℕ) N, (i : ℝ) ^ ((1 : ℝ) / 3)
-
-lemma c_cube (N : ℕ) : c N ^ 3 = N := by
-  unfold c
-  rw [← Real.rpow_natCast, ← Real.rpow_mul (Nat.cast_nonneg N)]
-  norm_num
-
-lemma c_nonneg (N : ℕ) : 0 ≤ c N := Real.rpow_nonneg (Nat.cast_nonneg N) _
-
-lemma c_one_le (N : ℕ) (hN : 1 ≤ N) : 1 ≤ c N := by
-  unfold c
-  exact Real.one_le_rpow (by exact_mod_cast hN) (by norm_num)
-
-lemma c_of_cube (M : ℕ) : c (M ^ 3) = M := by
-  have h1 := c_cube (M ^ 3)
-  have h2 := c_nonneg (M ^ 3)
-  have h3 : (0 : ℝ) ≤ M := Nat.cast_nonneg M
-  push_cast at h1
-  exact (pow_left_inj₀ h2 h3 (by norm_num)).mp h1
-
-lemma step (a b : ℝ) (hb : 1 ≤ b) (hab : a ^ 3 = b ^ 3 + 1) :
-    0 ≤ 3 / 4 * (a ^ 4 - b ^ 4) + (a - b) / 2 - a ∧
-    3 / 4 * (a ^ 4 - b ^ 4) + (a - b) / 2 - a ≤ 1 / 4 * (1 / b ^ 2 - 1 / a ^ 2) := by
-  have hlt : b < a := (Odd.strictMono_pow (by decide : Odd 3)).lt_iff_lt.1 (show b ^ 3 < a ^ 3 by linarith)
-  have hb0 : 0 < b := by linarith
-  have ha0 := hb0.trans hlt
-  have hd := sub_nonneg.mpr hlt.le
-  have key : 3 / 4 * (a ^ 4 - b ^ 4) + (a - b) / 2 - a = (a - b) ^ 3 * (a + b) / 4 := by
-    linear_combination (a + b) / 2 * hab
-  have h : (a - b) * (a * b) ≤ 1 := calc
-    _ ≤ (a - b) * (a^2 + a*b + b^2) :=
-      mul_le_mul_of_nonneg_left (by nlinarith [sq_nonneg a, sq_nonneg b]) hd
-    _ = 1 := by linear_combination hab
-  rw [key]
+-- Work with four times the trapezoid error. Its increment is exactly
+-- (a - b) ^ 3 (a + b), dominated by the telescoping difference b⁻² - a⁻².
+private theorem step (a b : ℝ) (hb : 0 < b) (h : a ^ 3 = b ^ 3 + 1) :
+    0 ≤ 3 * a ^ 4 - 3 * b ^ 4 - 2 * a - 2 * b ∧
+    3 * a ^ 4 - 3 * b ^ 4 - 2 * a - 2 * b ≤ 1 / b ^ 2 - 1 / a ^ 2 := by
+  have ha : b < a := (Odd.strictMono_pow (by decide : Odd 3)).lt_iff_lt.mp (by linarith)
+  have := hb.trans ha
+  have hd := sub_nonneg.mpr ha.le
+  have H : (a - b) * (a * b) ≤ 1 := by
+    nlinarith [mul_nonneg hd (add_nonneg (sq_nonneg a) (sq_nonneg b))]
+  rw [show 3 * a ^ 4 - 3 * b ^ 4 - 2 * a - 2 * b = (a - b) ^ 3 * (a + b) by
+    linear_combination 2 * (a + b) * h]
   refine ⟨by positivity, ?_⟩
-  calc
-    _ = ((a-b)*(a+b)/(a*b)^2/4) * ((a-b)*(a*b))^2 := by field_simp
-    _ ≤ ((a-b)*(a+b)/(a*b)^2/4) * 1 :=
-      mul_le_mul_of_nonneg_left (pow_le_one₀ (by positivity) h) (by positivity)
-    _ = _ := by field_simp; ring
-
-lemma bounds (N : ℕ) (hN : 1 ≤ N) :
-    3 / 4 * c N ^ 4 + c N / 2 - 1 / 4 - 1 / 4 * (1 - 1 / c N ^ 2) ≤ S N ∧
-    S N ≤ 3 / 4 * c N ^ 4 + c N / 2 - 1 / 4 := by
-  induction N, hN using Nat.le_induction with
-  | base =>
-    norm_num [c, S]
-  | succ N hN ih =>
-    have hS : S (N + 1) = S N + c (N + 1) := by
-      unfold S c
-      rw [Finset.sum_Icc_succ_top (by omega)]
-    have hab : c (N + 1) ^ 3 = c N ^ 3 + 1 := by
-      rw [c_cube, c_cube]
-      push_cast
-      ring
-    obtain ⟨s1, s2⟩ := step (c (N + 1)) (c N) (c_one_le N hN) hab
-    obtain ⟨i1, i2⟩ := ih
-    rw [hS]
-    constructor <;> linarith
-
-theorem floor_formula (j : ℕ) :
-    ⌊S (10 ^ (3 * (j + 1)))⌋ = 7500 * 10 ^ (4 * j) + 5 * 10 ^ j - 1 := by
-  have hN : (10 : ℕ) ^ (3 * (j + 1)) = (10 ^ (j + 1)) ^ 3 := by ring
-  rw [hN]
-  have hc : c ((10 ^ (j + 1)) ^ 3) = 10 * 10 ^ j := by
-    rw [c_of_cube]
-    push_cast
-    ring
-  have hpos : 1 ≤ (10 ^ (j + 1)) ^ 3 := Nat.one_le_pow _ _ (Nat.one_le_pow _ _ (by norm_num))
-  obtain ⟨b1, b2⟩ := bounds _ hpos
-  rw [hc] at b1 b2
-  have hinv : 1 / (10 * (10 : ℝ) ^ j) ^ 2 ≥ 0 := by positivity
-  have e4 : (10 * (10 : ℝ) ^ j) ^ 4 = 10000 * 10 ^ (4 * j) := by ring
-  rw [e4] at b1 b2
-  rw [Int.floor_eq_iff]
-  push_cast
-  constructor <;> linarith
-
-end A136269Proof
+  have h₂ := pow_le_one₀ (by positivity) H (n := 2)
+  field_simp
+  nlinarith only [mul_le_mul_of_nonneg_left h₂ (show 0 ≤ (a - b) * (a + b) by positivity)]
 
 theorem OMA.solution : type_of% @OMA.S_oeis_a136269.main := by
-  intro k hk
-  obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
-  rw [show OMA.S_oeis_a136269.a (3 * (j + 1)) = _ from A136269Proof.floor_formula j, Nat.add_sub_cancel]
+  let c (i : ℕ) := (i : ℝ) ^ ((1 : ℝ) / 3)
+  have cube (i : ℕ) : c i ^ 3 = i := by
+    unfold c
+    rw [← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]
+    norm_num
+  let S (n : ℕ) := ∑ i ∈ Finset.Icc 1 n, c i
+  have bound (n : ℕ) (hn : 1 ≤ n) :
+      1 ≤ 3 * c n ^ 4 + 2 * c n - 4 * S n ∧
+      3 * c n ^ 4 + 2 * c n - 4 * S n ≤ 2 - 1 / c n ^ 2 := by
+    induction n, hn using Nat.le_induction with
+    | base => norm_num [S, c]
+    | succ n hn ih =>
+      have h := step (c (n + 1)) (c n) (by unfold c; positivity) (by simp [cube])
+      rw [show S (n + 1) = S n + c (n + 1) by unfold S; rw [Finset.sum_Icc_succ_top (by omega)]]
+      constructor <;> linarith
+  rintro (_ | k) hk
+  · omega
+  let N := 10 ^ (3 * (k + 1))
+  have b := bound N (by unfold N; exact Nat.one_le_pow _ _ (by decide))
+  have hc : c N = 10 * 10 ^ k := by
+    apply (Odd.strictMono_pow (by decide : Odd 3)).injective
+    simp only [cube]
+    unfold N
+    push_cast
+    ring
+  have h : ⌊S N⌋ = 7500 * 10 ^ (4 * k) + 5 * 10 ^ k - 1 := by
+    rw [hc, show (10 * (10 : ℝ) ^ k) ^ 4 = 10000 * 10 ^ (4 * k) by ring] at b
+    rw [Int.floor_eq_iff]
+    push_cast
+    constructor <;> linarith [show (0 : ℝ) ≤ 1 / (10 * 10 ^ k) ^ 2 by positivity]
+  rw [show a (3 * (k + 1)) = _ from h, Nat.add_sub_cancel]
   push_cast
   ring

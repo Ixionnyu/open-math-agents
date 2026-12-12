@@ -1,23 +1,31 @@
 import OMAStatements.S_oeis_a188645
 
-open OMA.S_oeis_a188645 in
+-- Earlier proof by @xor2k (#22899).
+-- Later contribution by @V16-git (#179248).
+-- https://github.com/lefttosolve2/open-math-agents/blob/8df6f28cd623aca72b421b19bb423a7ec48b3e2e/proofs/oeis-a188645.lean
+
+open OMA.S_oeis_a188645 Polynomial Polynomial.Chebyshev Real
+
+-- The half-trace is integral at n = 1. All later half-traces are
+-- obtained by evaluating the integral Chebyshev polynomial Tₙ there.
 theorem OMA.solution : type_of% @OMA.S_oeis_a188645.main := by
   intro x y hx hy n
-  have hy2 : (y : ℝ) ^ 2 = 1 := by rcases hy with rfl | rfl <;> norm_num
-  have hss : √((x : ℝ) ^ 2 + y) ^ 2 = x ^ 2 + y :=
-    Real.sq_sqrt (by rcases hy with rfl | rfl <;> push_cast <;> nlinarith [(by exact_mod_cast hx : (1 : ℝ) ≤ x)])
-  rw [k, zpow_neg, zpow_natCast, ← inv_pow]
-  generalize √((x : ℝ) ^ 2 + y) = s at hss ⊢
-  have hsum : (s + x) ^ 2 + (s - x) ^ 2 = 2 * (2 * (x : ℝ) ^ 2 + y) := by linear_combination 2 * hss
-  have hKL : (s + x) ^ 2 * (s - x) ^ 2 = 1 := by linear_combination (s ^ 2 - x ^ 2 + y) * hss + hy2
-  rw [inv_eq_of_mul_eq_one_right hKL]
-  generalize (s + x) ^ 2 = K at *
-  generalize (s - x) ^ 2 = L at *
-  have key : ∀ n : ℕ, (∃ m : ℤ, (K ^ n + L ^ n) / 2 = m) ∧ ∃ m : ℤ, (K ^ (n + 1) + L ^ (n + 1)) / 2 = m := by
-    intro n
-    induction n with
-    | zero => exact ⟨⟨1, by norm_num⟩, 2 * x ^ 2 + y, by push_cast; linear_combination hsum / 2⟩
-    | succ n ih =>
-      obtain ⟨⟨a, ha⟩, b, hb⟩ := ih
-      exact ⟨⟨b, hb⟩, 2 * (2 * x ^ 2 + y) * b - a, by push_cast; linear_combination (K ^ (n + 1) + L ^ (n + 1)) / 2 * hsum + 2 * (2 * (x : ℝ) ^ 2 + y) * hb - (K ^ n + L ^ n) / 2 * hKL - ha⟩
-  exact (key n).1
+  have hx' : (1 : ℝ) ≤ x := by exact_mod_cast hx
+  have h : 0 < k x y := by unfold k; positivity
+  let z := 2 * x ^ 2 + y
+  have hz : cosh (log (k x y)) = (Int.castRingHom ℝ) z := by
+    rw [cosh_log h, k]
+    have ⟨ht, hy'⟩ : 0 ≤ (x : ℝ) ^ 2 + y ∧ (y : ℝ) ^ 2 = 1 := by
+      rcases hy with rfl | rfl <;> push_cast <;> constructor <;> nlinarith
+    have hs := sq_sqrt ht
+    set s := √((x : ℝ) ^ 2 + y)
+    have hu : (s + x) ^ 2 * (s - x) ^ 2 = 1 := by
+      linear_combination (s ^ 2 - x ^ 2 + y) * hs + hy'
+    rw [inv_eq_of_mul_eq_one_right hu]
+    simp [z]
+    nlinarith
+  refine ⟨(T ℤ n).eval z, ?_⟩
+  rw [zpow_neg, zpow_natCast, ← cosh_log (pow_pos h n), log_pow]
+  change _ = (Int.castRingHom ℝ) ((T ℤ n).eval z)
+  rw [← eval_map_apply, map_T, ← hz, T_real_cosh]
+  simp
